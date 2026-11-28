@@ -2035,17 +2035,17 @@ tailwind.config = {
       return `
         <div onclick="onCarCardClick('${cid}', event)"
              class="apple-card-white rounded-[26px] p-5 sm:p-6 transition-all hover:shadow-apple-float cursor-pointer ${isCarSelected ? 'ring-2 ring-primary bg-primary-fixed/10' : ''}">
-          <!-- Card Top Row: Plate Number Title + Photo Count + Before/After Toggle -->
-          <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
-            <div class="flex items-center gap-3">
+          <!-- Card Top Row: Plate Number Title + Photo Count, with Before/After Toggle Consistently Below -->
+          <div class="flex flex-col gap-3 mb-4">
+            <div class="flex items-start gap-3">
               ${selectionMode ? `
                 <button type="button" onclick="toggleSelectCarGroup('${cid}', event)"
-                        class="w-7 h-7 rounded-full ${isCarSelected ? 'bg-primary text-white' : 'bg-surface-container border border-outline-variant text-transparent'} flex items-center justify-center transition-all">
+                        class="w-7 h-7 rounded-full ${isCarSelected ? 'bg-primary text-white' : 'bg-surface-container border border-outline-variant text-transparent'} flex items-center justify-center transition-all shrink-0 mt-0.5">
                   <span class="material-symbols-outlined text-[18px] material-fill">check</span>
                 </button>
               ` : ''}
-              <div>
-                <div class="flex items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
                   <span class="px-3 py-1 rounded-xl bg-primary-fixed text-primary font-extrabold text-sm tracking-wider uppercase">${meta.plate_display}</span>
                   <span class="text-xs font-semibold text-on-surface-variant">${photos.length} photo${photos.length === 1 ? '' : 's'}</span>
                   ${reviewCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">${reviewCount} Review</span>` : ''}
@@ -2055,7 +2055,7 @@ tailwind.config = {
               </div>
             </div>
 
-            <!-- Card-Level Before / After Segmented Toggle -->
+            <!-- Card-Level Before / After Segmented Toggle (Always Below Title) -->
             <div class="flex items-center gap-1.5" onclick="event.stopPropagation()">
               <div class="inline-flex bg-surface-container p-0.5 rounded-full border border-outline-variant/25">
                 <button type="button" onclick="toggleCardCompareMode('${cid}', 'after', event)"
