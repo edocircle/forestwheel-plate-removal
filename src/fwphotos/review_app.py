@@ -20,6 +20,7 @@ import os
 import re
 import secrets
 import shutil
+import tempfile
 import zipfile
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -1810,122 +1811,134 @@ def create_review_app(
         }
         _save_json_dict(cars_meta_file, all_meta)
 
-        car_inbox = inbox_dir / clean_cid
-        car_out = output_dir / clean_cid
-        car_rev = review_dir / clean_cid
-        car_inbox.mkdir(parents=True, exist_ok=True)
+        s3_tmp_ctx = tempfile.TemporaryDirectory(prefix="fwphotos_up_") if photo_storage.is_s3 else None
+        try:
+            if s3_tmp_ctx is not None:
+                tmp_root = Path(s3_tmp_ctx.name)
+                car_inbox = tmp_root / "inbox" / clean_cid
+                car_out = tmp_root / "output" / clean_cid
+                car_rev = tmp_root / "review" / clean_cid
+                cache_dir = tmp_root / "_covered_cache" / clean_cid
+            else:
+                car_inbox = inbox_dir / clean_cid
+                car_out = output_dir / clean_cid
+                car_rev = review_dir / clean_cid
+                cache_dir = output_dir / "_covered_cache" / clean_cid
+            car_inbox.mkdir(parents=True, exist_ok=True)
 
-        saved_files: list[Path] = []
-        ext_set = {e.lower() for e in supported_exts}
-        for up in files:
-            raw_name = Path(up.filename or "photo.jpg").name
-            safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name)
-            suffix = Path(safe_name).suffix.lower()
-            if suffix not in ext_set:
-                continue
-            dest = car_inbox / safe_name
-            content = await up.read()
-            dest.write_bytes(content)
-            saved_files.append(dest)
+            saved_files: list[Path] = []
+            ext_set = {e.lower() for e in supported_exts}
+            for up in files:
+                raw_name = Path(up.filename or "photo.jpg").name
+                safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name)
+                suffix = Path(safe_name).suffix.lower()
+                if suffix not in ext_set:
+                    continue
+                dest = car_inbox / safe_name
+                content = await up.read()
+                dest.write_bytes(content)
+                saved_files.append(dest)
 
-        if not saved_files:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"No supported image files uploaded. Supported: {supported_exts}",
-            )
+            if not saved_files:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"No supported image files uploaded. Supported: {supported_exts}",
+                )
 
-        # Single-pass fail-safe processing (avoids duplicate YOLO inference & framing)
-        threshold = float(det_cfg.get("confidence_threshold", 0.40))
-        active_fcfg = _get_frame_config()
-        effective_ratio = ratio if ratio else active_fcfg["ratio"]
-        cache_dir = output_dir / "_covered_cache" / clean_cid
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        car_out.mkdir(parents=True, exist_ok=True)
+            # Single-pass fail-safe processing (avoids duplicate YOLO inference & framing)
+            threshold = float(det_cfg.get("confidence_threshold", 0.40))
+            active_fcfg = _get_frame_config()
+            effective_ratio = ratio if ratio else active_fcfg["ratio"]
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            car_out.mkdir(parents=True, exist_ok=True)
 
-        car_state_json = state_file.parent / f"images_{clean_cid}.json"
-        car_state = _load_json_dict(car_state_json)
-        det = _get_detector()
-        records_payload: list[dict[str, Any]] = []
-        out_count = 0
-        rev_count = 0
+            car_state_json = state_file.parent / f"images_{clean_cid}.json"
+            car_state = _load_json_dict(car_state_json)
+            det = _get_detector()
+            records_payload: list[dict[str, Any]] = []
+            out_count = 0
+            rev_count = 0
 
-        for src_p in saved_files:
-            try:
-                bgr = load_image_bgr(src_p)
-                raw_dets = det.detect_array(bgr, min_conf=min(0.05, threshold))
-            except Exception as exc:  # noqa: BLE001
-                car_rev.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src_p, car_rev / src_p.name)
-                reason = f"detection_error: {exc}"
-                car_state[src_p.name] = {"destination": "review", "reason": reason}
+            for src_p in saved_files:
+                try:
+                    bgr = load_image_bgr(src_p)
+                    raw_dets = det.detect_array(bgr, min_conf=min(0.05, threshold))
+                except Exception as exc:  # noqa: BLE001
+                    car_rev.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src_p, car_rev / src_p.name)
+                    reason = f"detection_error: {exc}"
+                    car_state[src_p.name] = {"destination": "review", "reason": reason}
+                    records_payload.append({
+                        "filename": src_p.name, "plates_found": 0, "confidence": 0.0,
+                        "overlay_mode": "none", "destination": "review", "reason": reason,
+                    })
+                    rev_count += 1
+                    continue
+
+                if not raw_dets:
+                    car_rev.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src_p, car_rev / src_p.name)
+                    car_state[src_p.name] = {"destination": "review", "reason": "no_plate_detected"}
+                    records_payload.append({
+                        "filename": src_p.name, "plates_found": 0, "confidence": 0.0,
+                        "overlay_mode": "none", "destination": "review", "reason": "no_plate_detected",
+                    })
+                    rev_count += 1
+                    continue
+
+                max_conf = max(d.confidence for d in raw_dets)
+                valid_dets = [d for d in raw_dets if d.confidence >= threshold]
+                if not valid_dets:
+                    car_rev.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src_p, car_rev / src_p.name)
+                    reason = f"low_confidence ({max_conf:.4f} < {threshold:.4f})"
+                    car_state[src_p.name] = {"destination": "review", "reason": reason}
+                    records_payload.append({
+                        "filename": src_p.name, "plates_found": 0, "confidence": round(max_conf, 4),
+                        "overlay_mode": "none", "destination": "review", "reason": reason,
+                    })
+                    rev_count += 1
+                    continue
+
+                ov = apply_plate_overlays(bgr, valid_dets, settings, overlay_bgra)
+                if ov.plates_covered < 1:
+                    car_rev.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src_p, car_rev / src_p.name)
+                    reason = "overlay_failed (0_plates_covered)"
+                    car_state[src_p.name] = {"destination": "review", "reason": reason}
+                    records_payload.append({
+                        "filename": src_p.name, "plates_found": len(valid_dets), "confidence": round(max_conf, 4),
+                        "overlay_mode": "none", "destination": "review", "reason": reason,
+                    })
+                    rev_count += 1
+                    continue
+
+                cv2.imwrite(str(cache_dir / f"{src_p.stem}.jpg"), ov.image_bgr)
+                framed_pil = _render_with_active_frame_config(
+                    ov.image_bgr, car_id=clean_cid, ratio_override=effective_ratio
+                )
+                out_file = car_out / f"{src_p.stem}.jpg"
+                framed_pil.convert("RGB").save(
+                    out_file, format="JPEG", quality=jpeg_quality, subsampling=0
+                )
+                car_state[src_p.name] = {"destination": "output", "reason": "ok"}
+                ov_mode = ov.modes[0] if getattr(ov, "modes", None) else "perspective"
                 records_payload.append({
-                    "filename": src_p.name, "plates_found": 0, "confidence": 0.0,
-                    "overlay_mode": "none", "destination": "review", "reason": reason,
+                    "filename": src_p.name, "plates_found": ov.plates_covered, "confidence": round(max_conf, 4),
+                    "overlay_mode": ov_mode, "destination": "output", "reason": "ok",
                 })
-                rev_count += 1
-                continue
+                out_count += 1
 
-            if not raw_dets:
-                car_rev.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src_p, car_rev / src_p.name)
-                car_state[src_p.name] = {"destination": "review", "reason": "no_plate_detected"}
-                records_payload.append({
-                    "filename": src_p.name, "plates_found": 0, "confidence": 0.0,
-                    "overlay_mode": "none", "destination": "review", "reason": "no_plate_detected",
-                })
-                rev_count += 1
-                continue
+            _save_json_dict(car_state_json, car_state)
 
-            max_conf = max(d.confidence for d in raw_dets)
-            valid_dets = [d for d in raw_dets if d.confidence >= threshold]
-            if not valid_dets:
-                car_rev.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src_p, car_rev / src_p.name)
-                reason = f"low_confidence ({max_conf:.4f} < {threshold:.4f})"
-                car_state[src_p.name] = {"destination": "review", "reason": reason}
-                records_payload.append({
-                    "filename": src_p.name, "plates_found": 0, "confidence": round(max_conf, 4),
-                    "overlay_mode": "none", "destination": "review", "reason": reason,
-                })
-                rev_count += 1
-                continue
-
-            ov = apply_plate_overlays(bgr, valid_dets, settings, overlay_bgra)
-            if ov.plates_covered < 1:
-                car_rev.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src_p, car_rev / src_p.name)
-                reason = "overlay_failed (0_plates_covered)"
-                car_state[src_p.name] = {"destination": "review", "reason": reason}
-                records_payload.append({
-                    "filename": src_p.name, "plates_found": len(valid_dets), "confidence": round(max_conf, 4),
-                    "overlay_mode": "none", "destination": "review", "reason": reason,
-                })
-                rev_count += 1
-                continue
-
-            cv2.imwrite(str(cache_dir / f"{src_p.stem}.jpg"), ov.image_bgr)
-            framed_pil = _render_with_active_frame_config(
-                ov.image_bgr, car_id=clean_cid, ratio_override=effective_ratio
-            )
-            out_file = car_out / f"{src_p.stem}.jpg"
-            framed_pil.convert("RGB").save(
-                out_file, format="JPEG", quality=jpeg_quality, subsampling=0
-            )
-            car_state[src_p.name] = {"destination": "output", "reason": "ok"}
-            ov_mode = ov.modes[0] if getattr(ov, "modes", None) else "perspective"
-            records_payload.append({
-                "filename": src_p.name, "plates_found": ov.plates_covered, "confidence": round(max_conf, 4),
-                "overlay_mode": ov_mode, "destination": "output", "reason": "ok",
-            })
-            out_count += 1
-
-        _save_json_dict(car_state_json, car_state)
-
-        if photo_storage.is_s3:
-            _sync_local_dir_to_s3(car_inbox, f"inbox/{clean_cid}", remove_local=True)
-            _sync_local_dir_to_s3(car_out, f"output/{clean_cid}", remove_local=True)
-            _sync_local_dir_to_s3(car_rev, f"review/{clean_cid}", remove_local=True)
-            _sync_local_dir_to_s3(cache_dir, f"output/_covered_cache/{clean_cid}", remove_local=True)
+            if photo_storage.is_s3:
+                _sync_local_dir_to_s3(car_inbox, f"inbox/{clean_cid}", remove_local=True)
+                _sync_local_dir_to_s3(car_out, f"output/{clean_cid}", remove_local=True)
+                _sync_local_dir_to_s3(car_rev, f"review/{clean_cid}", remove_local=True)
+                _sync_local_dir_to_s3(cache_dir, f"output/_covered_cache/{clean_cid}", remove_local=True)
+        finally:
+            if s3_tmp_ctx is not None:
+                s3_tmp_ctx.cleanup()
 
         return JSONResponse(
             content={
@@ -2775,7 +2788,8 @@ def create_review_app(
         )
 
         target_dir = output_dir if safe_car == "_root" else (output_dir / safe_car)
-        target_dir.mkdir(parents=True, exist_ok=True)
+        if not photo_storage.is_s3:
+            target_dir.mkdir(parents=True, exist_ok=True)
         r_slug = ratio.replace(":", "x")
 
         saved_filenames: list[str] = []
