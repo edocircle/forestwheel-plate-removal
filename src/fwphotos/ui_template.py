@@ -197,7 +197,7 @@ tailwind.config = {
     </div>
 
     <!-- Continue with Google Email Logon Button -->
-    <button type="button" onclick="openGoogleLoginModal()"
+    <button type="button" onclick="continueWithGoogle(false)"
             class="w-full py-3 px-4 rounded-2xl bg-white hover:bg-surface border border-outline-variant/50 text-on-surface font-semibold text-xs sm:text-sm shadow-sm transition-all flex items-center justify-center gap-2.5">
       <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
         <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.6 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.9 3.2 14.7 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12S6.6 21.8 12 21.8c6.9 0 9.6-4.8 9.6-7.3 0-.5-.1-.9-.1-1.3H12z"/>
@@ -274,7 +274,7 @@ tailwind.config = {
 
       <!-- Large Dashed Drop Zone -->
       <div id="upload-dropzone"
-           onclick="document.getElementById('upload-file-input').click()"
+           onclick="triggerUploadFilePicker()"
            ondragover="event.preventDefault(); this.classList.add('border-primary', 'bg-primary-fixed/20');"
            ondragleave="this.classList.remove('border-primary', 'bg-primary-fixed/20');"
            ondrop="event.preventDefault(); this.classList.remove('border-primary', 'bg-primary-fixed/20'); handleFilesSelected(event.dataTransfer.files);"
@@ -286,7 +286,7 @@ tailwind.config = {
         <p class="text-xs sm:text-sm text-on-surface-variant max-w-md mb-6">
           Bulk upload raw showroom photos (JPEG, PNG, HEIC). Plates are automatically detected and covered.
         </p>
-        <button type="button" onclick="event.stopPropagation(); document.getElementById('upload-file-input').click();"
+        <button type="button" onclick="event.stopPropagation(); triggerUploadFilePicker();"
                 class="bg-gradient-to-b from-primary-container to-primary text-white font-semibold px-7 py-3 rounded-full shadow-md hover:opacity-95 active:scale-[0.98] transition-all flex items-center gap-2 text-sm">
           <span class="material-symbols-outlined text-[20px]">upload_file</span>
           <span>Upload photos</span>
@@ -1711,7 +1711,27 @@ tailwind.config = {
     });
   }
 
+  function requireLoginForUpload() {
+    const isLoggedIn = Boolean(appState && appState.profile && appState.profile.is_logged_in);
+    if (!isLoggedIn) {
+      switchTab('profile');
+      showProfileFeedback(
+        'profile-auth-feedback',
+        'Please sign in or create an account to upload and process your car photos.',
+        true
+      );
+      return false;
+    }
+    return true;
+  }
+
+  function triggerUploadFilePicker() {
+    if (!requireLoginForUpload()) return;
+    document.getElementById('upload-file-input')?.click();
+  }
+
   function handleFilesSelected(fileList) {
+    if (!requireLoginForUpload()) return;
     if (!fileList || !fileList.length) return;
     const arr = Array.from(fileList);
     arr.forEach((file, idx) => {
@@ -1828,6 +1848,7 @@ tailwind.config = {
   }
 
   async function submitUploadBatch() {
+    if (!requireLoginForUpload()) return;
     const plateVal = (document.getElementById('input-plate-number').value || 'SXX 1234 A').trim();
     const modelVal = (document.getElementById('input-car-model').value || '').trim();
     const priceVal = (document.getElementById('input-car-price').value || '').trim();
@@ -3371,6 +3392,18 @@ tailwind.config = {
     } catch (err) {
       showProfileFeedback('google-login-feedback', 'Could not save OAuth settings.', true);
     }
+  }
+
+  function continueWithGoogle(isLinking = false) {
+    const prof = (appState && appState.profile) ? appState.profile : {};
+    if (prof.google_client_id && prof.google_oauth_configured) {
+      const mode = isLinking ? 'link' : 'login';
+      window.location.href = `/api/auth/google/start?mode=${mode}`;
+      return;
+    }
+    openGoogleLoginModal(isLinking);
+    const drawer = document.getElementById('oauth-config-drawer');
+    if (drawer) drawer.classList.remove('hidden');
   }
 
   function openGoogleLoginModal(isLinking) {
