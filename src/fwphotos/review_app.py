@@ -36,6 +36,7 @@ from PIL import Image, ImageOps
 
 from fwphotos.admin_ui import ADMIN_DASHBOARD_HTML
 from fwphotos.auth_db import (
+    VALID_ROLES,
     AccountDatabase,
     exchange_google_oauth_code,
     verify_google_id_token,
@@ -502,6 +503,7 @@ def create_review_app(
             google_email_val = str(db_user.get("google_email") or "")
             google_linked = bool(db_user.get("google_sub") and google_email_val)
             has_pw = bool(db_user.get("password_hash") and db_user.get("password_salt"))
+            user_role = str(db_user.get("role") or ("admin" if int(db_user["id"]) == 1 else "basic"))
             return {
                 "user_id": int(db_user["id"]),
                 "username": email_val or str(raw.get("username") or default_user),
@@ -512,8 +514,10 @@ def create_review_app(
                 "google_linked": google_linked,
                 "has_password": has_pw,
                 "auth_provider": str(db_user.get("auth_provider") or "email"),
+                "role": user_role,
+                "role_label": VALID_ROLES.get(user_role, "Basic User"),
                 "is_logged_in": True,
-                "is_admin": int(db_user["id"]) == 1,
+                "is_admin": user_role == "admin" or int(db_user["id"]) == 1,
                 "has_account": True,
                 "total_accounts": total_db_users,
                 "google_client_id": oauth_cfg["google_client_id"],
@@ -1514,10 +1518,13 @@ def create_review_app(
         """Save Google OAuth 2.0 Client ID and optional Client Secret in SQLite (Admin only)."""
         tok = _get_session_token(request)
         db_user = auth_db.get_user_by_session_token(tok) if tok else None
-        if db_user is None or int(db_user["id"]) != 1:
+        is_adm = db_user is not None and (
+            str(db_user.get("role") or "") == "admin" or int(db_user["id"]) == 1
+        )
+        if not is_adm:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only the Admin account (#1) can configure Google OAuth settings.",
+                detail="Only Admin accounts can configure Google OAuth settings.",
             )
         client_id = str(payload.get("google_client_id") or "").strip()
         client_secret = str(payload.get("google_client_secret") or "").strip()
@@ -2930,7 +2937,7 @@ def create_review_app(
         )
 
     # =========================================================================
-    # ADMIN CONSOLE (/admin & /api/admin/*) — Restricted to Admin Account (#1)
+    # ADMIN CONSOLE (/admin & /api/admin/*) — Restricted to Admin Role Users
     # =========================================================================
     def _require_admin_user(request: Request) -> dict[str, Any]:
         tok = _get_session_token(request)
@@ -2940,10 +2947,11 @@ def create_review_app(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Admin sign-in required.",
             )
-        if int(db_user["id"]) != 1:
+        is_adm = str(db_user.get("role") or "") == "admin" or int(db_user["id"]) == 1
+        if not is_adm:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only the Admin account (#1) can access the Admin Dashboard.",
+                detail="Admin role privileges are required to access the Admin Dashboard.",
             )
         return db_user
 
@@ -3058,14 +3066,28 @@ def create_review_app(
                 if c_rev_c > 0:
                     total_review_cars += 1
                 c_meta = meta_dict.get(cid, {})
+                preview_files: list[str] = []
+                for pdir in (udirs["output"] / cid, udirs["review"] / cid):
+                    if pdir.exists():
+                        for img_p in list_supported_images(pdir, supported_exts):
+                            if img_p.name not in preview_files:
+                                preview_files.append(img_p.name)
+                            if len(preview_files) >= 4:
+                                break
+                    if len(preview_files) >= 4:
+                        break
                 vehicles_list.append(
                     {
                         "user_id": uid,
                         "owner_email": u["email"],
+                        "owner_role": u["role"],
+                        "owner_role_label": u["role_label"],
                         "car_id": cid,
                         "plate_display": str(c_meta.get("plate_display") or cid),
                         "car_model": str(c_meta.get("car_model") or ""),
                         "car_price": str(c_meta.get("car_price") or ""),
+                        "hidden": bool(c_meta.get("hidden", False)),
+                        "preview_files": preview_files,
                         "output_count": c_out_c,
                         "review_count": c_rev_c,
                         "inbox_count": c_in_c,
@@ -3187,6 +3209,132 @@ def create_review_app(
             meta.pop(safe_c, None)
             _save_json_dict(udirs["meta"], meta)
         return JSONResponse(content={"ok": True, "user_id": uid, "car_id": safe_c})
+
+    @app.put("/api/admin/users/{uid}/role")
+    def api_admin_set_user_role(
+        uid: int,
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: grant or update a user's role (admin, basic, premium_l1, premium_l2)."""
+        admin_user = _require_admin_user(request)
+        new_role = str(payload.get("role") or "").strip().lower()
+        try:
+            updated = auth_db.set_user_role(
+                user_id=uid,
+                role=new_role,
+                actor_email=str(admin_user["email"]),
+                ip_address=_client_ip(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(
+            content={
+                "ok": True,
+                "user_id": uid,
+                "role": updated["role"],
+                "role_label": VALID_ROLES.get(str(updated["role"]), "Basic User"),
+            }
+        )
+
+    @app.get("/api/admin/media/{uid}/{car_id}/{filename}")
+    def api_admin_vehicle_media(
+        uid: int,
+        car_id: str,
+        filename: str,
+        request: Request,
+        full: int = Query(0),
+        _user: str = Depends(verify_auth),
+    ) -> Response:
+        """Admin action: serve a generated or review thumbnail for any user's vehicle."""
+        _require_admin_user(request)
+        safe_c = _validate_path_segment(car_id)
+        safe_f = _validate_path_segment(filename)
+        udirs = _user_dirs_for_id(uid)
+
+        bgr: np.ndarray | None = None
+        for folder_p in (udirs["output"], udirs["review"], udirs["inbox"]):
+            cand = folder_p / safe_c / safe_f
+            if cand.is_file():
+                bgr = load_image_bgr(cand)
+                break
+
+        if bgr is None and photo_storage.is_s3:
+            user_scope = f"accounts/user_{uid}"
+            for folder_n in ("output", "review", "inbox"):
+                raw_b = photo_storage.read_bytes(f"{user_scope}/{folder_n}/{safe_c}/{safe_f}")
+                if raw_b:
+                    bgr = _decode_bytes_bgr(raw_b)
+                    if bgr is not None:
+                        break
+
+        if bgr is None:
+            raise HTTPException(status_code=404, detail="Image not found.")
+
+        rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+        max_w = 0 if full else 420
+        jpeg_bytes = _pil_to_jpeg_bytes(Image.fromarray(rgb), max_width=max_w, quality=85)
+        return Response(
+            content=jpeg_bytes,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @app.post("/api/admin/cars/{uid}/{car_id}/visibility")
+    def api_admin_toggle_vehicle_visibility(
+        uid: int,
+        car_id: str,
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: hide or show (view) a vehicle post."""
+        _require_admin_user(request)
+        safe_c = _validate_path_segment(car_id)
+        hidden = bool(payload.get("hidden", False))
+        udirs = _user_dirs_for_id(uid)
+        meta = _load_json_dict(udirs["meta"])
+        entry = meta.get(safe_c, {}) if isinstance(meta.get(safe_c), dict) else {}
+        entry["hidden"] = hidden
+        entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+        meta[safe_c] = entry
+        _save_json_dict(udirs["meta"], meta)
+        return JSONResponse(content={"ok": True, "user_id": uid, "car_id": safe_c, "hidden": hidden})
+
+    @app.post("/api/admin/cars/bulk-delete")
+    def api_admin_bulk_delete_cars(
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: bulk delete multiple selected vehicle groups across users."""
+        _require_admin_user(request)
+        items = payload.get("items") if isinstance(payload.get("items"), list) else []
+        deleted_count = 0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            uid = int(item.get("user_id", 0))
+            cid = str(item.get("car_id") or "").strip()
+            if uid < 1 or not cid:
+                continue
+            safe_c = _validate_path_segment(cid)
+            udirs = _user_dirs_for_id(uid)
+            for key in ("output", "review", "inbox", "cache"):
+                target = udirs[key] / safe_c
+                if target.exists():
+                    shutil.rmtree(target, ignore_errors=True)
+            if photo_storage.is_s3:
+                user_scope = f"accounts/user_{uid}"
+                for folder_n in ("output", "review", "inbox", "output/_covered_cache"):
+                    photo_storage.delete_prefix(f"{user_scope}/{folder_n}/{safe_c}")
+            meta = _load_json_dict(udirs["meta"])
+            if safe_c in meta:
+                meta.pop(safe_c, None)
+                _save_json_dict(udirs["meta"], meta)
+            deleted_count += 1
+        return JSONResponse(content={"ok": True, "deleted_count": deleted_count})
 
     @app.post("/api/admin/storage/clear-cache")
     def api_admin_clear_cache(

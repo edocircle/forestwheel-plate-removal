@@ -990,7 +990,35 @@ def test_admin_dashboard_overview_user_management_and_authorization(tmp_path: Pa
     assert ov["summary"]["total_images"] >= 1
     assert ov["summary"]["total_storage_bytes"] > 0
 
-    # 6. Admin can delete non-admin User (#2), but cannot delete Admin (#1)
+    # 6. Admin can grant roles (premium_l1, premium_l2, admin) and revoke back to basic
+    role_p1 = client.put("/api/admin/users/2/role", json={"role": "premium_l1"})
+    assert role_p1.status_code == 200
+    assert role_p1.json()["role"] == "premium_l1"
+
+    role_adm = client.put("/api/admin/users/2/role", json={"role": "admin"})
+    assert role_adm.status_code == 200
+
+    # User #2 now has Admin access
+    client.post("/api/profile/login", json={"email": "staff@forestwheel.com", "password": "staff-pass"})
+    assert client.get("/api/admin/overview").status_code == 200
+
+    # Sign back in as Admin #1, verify vehicle thumbnail + hide/show + bulk delete
+    client.post("/api/profile/login", json={"email": "admin@forestwheel.com", "password": "admin-pass"})
+    ov2 = client.get("/api/admin/overview").json()
+    veh = next(v for v in ov2["vehicles"] if v["car_id"] == "SBA-1000-A")
+    assert len(veh["preview_files"]) >= 1
+    thumb_resp = client.get(f"/api/admin/media/1/SBA-1000-A/{veh['preview_files'][0]}")
+    assert thumb_resp.status_code == 200
+
+    vis_hide = client.post("/api/admin/cars/1/SBA-1000-A/visibility", json={"hidden": True})
+    assert vis_hide.status_code == 200
+    assert vis_hide.json()["hidden"] is True
+
+    bulk_del = client.post("/api/admin/cars/bulk-delete", json={"items": [{"user_id": 1, "car_id": "SBA-1000-A"}]})
+    assert bulk_del.status_code == 200
+    assert bulk_del.json()["deleted_count"] == 1
+
+    # 7. Admin can delete non-admin User (#2), but cannot delete Admin (#1)
     assert client.delete("/api/admin/users/1").status_code == 400
     assert client.delete("/api/admin/users/2").status_code == 200
 

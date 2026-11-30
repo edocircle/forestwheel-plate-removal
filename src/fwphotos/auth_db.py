@@ -19,6 +19,13 @@ logger = logging.getLogger(__name__)
 PBKDF2_ITERATIONS = 200_000
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
+
+VALID_ROLES: dict[str, str] = {
+    "admin": "Admin",
+    "basic": "Basic User",
+    "premium_l1": "Premium User L1",
+    "premium_l2": "Premium User L2",
+}
 SESSION_TTL_DAYS = 30
 
 
@@ -74,6 +81,7 @@ class AccountDatabase:
                     google_name TEXT NOT NULL DEFAULT '',
                     google_picture TEXT NOT NULL DEFAULT '',
                     auth_provider TEXT NOT NULL DEFAULT 'email',
+                    role TEXT NOT NULL DEFAULT 'basic',
                     failed_login_attempts INTEGER NOT NULL DEFAULT 0,
                     locked_until TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
@@ -109,6 +117,10 @@ class AccountDatabase:
                 );
                 """
             )
+            cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+            if "role" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'basic'")
+                conn.execute("UPDATE users SET role = 'admin' WHERE id = 1")
 
     def log_event(
         self,
@@ -222,14 +234,16 @@ class AccountDatabase:
                 )
                 user_id = int(existing["id"])
             else:
+                existing_count = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+                initial_role = "admin" if existing_count == 0 else "basic"
                 cur = conn.execute(
                     """
                     INSERT INTO users (
-                        email, password_hash, password_salt, auth_provider,
+                        email, password_hash, password_salt, auth_provider, role,
                         created_at, updated_at, last_login_at
-                    ) VALUES (?, ?, ?, 'email', ?, ?, ?)
+                    ) VALUES (?, ?, ?, 'email', ?, ?, ?, ?)
                     """,
-                    (norm_email, pw_hash, salt_hex, now, now, now),
+                    (norm_email, pw_hash, salt_hex, initial_role, now, now, now),
                 )
                 user_id = int(cur.lastrowid)
 
@@ -369,14 +383,16 @@ class AccountDatabase:
                     )
                     event_type = "google_oauth_login"
                 else:
+                    existing_count = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+                    initial_role = "admin" if existing_count == 0 else "basic"
                     cur = conn.execute(
                         """
                         INSERT INTO users (
                             email, google_sub, google_email, google_name, google_picture,
-                            auth_provider, created_at, updated_at, last_login_at
-                        ) VALUES (?, ?, ?, ?, ?, 'google', ?, ?, ?)
+                            auth_provider, role, created_at, updated_at, last_login_at
+                        ) VALUES (?, ?, ?, ?, ?, 'google', ?, ?, ?, ?)
                         """,
-                        (norm_email, sub, norm_email, google_name, google_picture, now, now, now),
+                        (norm_email, sub, norm_email, google_name, google_picture, initial_role, now, now, now),
                     )
                     user_id = int(cur.lastrowid)
                     event_type = "google_oauth_register"
@@ -604,7 +620,7 @@ class AccountDatabase:
             rows = conn.execute(
                 """
                 SELECT
-                    u.id, u.email, u.auth_provider, u.google_email, u.google_name,
+                    u.id, u.email, u.auth_provider, u.role, u.google_email, u.google_name,
                     u.failed_login_attempts, u.locked_until, u.created_at, u.last_login_at,
                     (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at >= ?) AS active_sessions
                 FROM users u
@@ -612,7 +628,49 @@ class AccountDatabase:
                 """,
                 (now_iso,),
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [
+            {
+                **dict(r),
+                "role": str(r["role"] or ("admin" if int(r["id"]) == 1 else "basic")),
+                "role_label": VALID_ROLES.get(
+                    str(r["role"] or ("admin" if int(r["id"]) == 1 else "basic")),
+                    "Basic User",
+                ),
+            }
+            for r in rows
+        ]
+
+    def set_user_role(
+        self,
+        user_id: int,
+        role: str,
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Update a user's role (admin, basic, premium_l1, premium_l2)."""
+        norm_role = role.strip().lower()
+        if norm_role not in VALID_ROLES:
+            raise ValueError(f"Invalid role '{role}'. Must be one of: {sorted(VALID_ROLES.keys())}")
+        if int(user_id) == 1 and norm_role != "admin":
+            raise ValueError("Cannot downgrade the primary Admin account (#1).")
+        user = self.get_user_by_id(user_id)
+        if not user:
+            raise ValueError("User account not found.")
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE users SET role = ?, updated_at = ? WHERE id = ?",
+                (norm_role, _utc_iso(), user_id),
+            )
+        self.log_event(
+            "admin_role_updated",
+            email=user["email"],
+            user_id=user_id,
+            ip_address=ip_address,
+            detail=f"Role set to {VALID_ROLES[norm_role]} by {actor_email or 'admin'}",
+        )
+        updated = self.get_user_by_id(user_id)
+        assert updated is not None
+        return updated
 
     def list_recent_audit_logs(self, limit: int = 40) -> list[dict[str, Any]]:
         """Return the most recent site-wide security audit events."""

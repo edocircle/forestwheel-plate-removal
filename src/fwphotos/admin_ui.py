@@ -276,6 +276,7 @@ tailwind.config = {
               <tr>
                 <th class="px-4 py-3">ID</th>
                 <th class="px-4 py-3">Account Email</th>
+                <th class="px-4 py-3">Role &amp; Access</th>
                 <th class="px-4 py-3">Auth Provider</th>
                 <th class="px-4 py-3">Cars</th>
                 <th class="px-4 py-3">Images</th>
@@ -295,22 +296,53 @@ tailwind.config = {
     <!-- TAB 3: VEHICLES INVENTORY (BY PLATE NUMBER)                         -->
     <!-- =================================================================== -->
     <section id="adm-sec-vehicles" class="hidden space-y-4">
-      <div class="bg-white rounded-2xl border border-border-grid overflow-hidden">
-        <div class="px-5 py-4 border-b border-border-grid flex flex-wrap items-center justify-between gap-3">
-          <h2 class="text-sm font-bold">All Vehicles Grouped by Plate Number</h2>
-          <input id="adm-vehicle-search" type="text" oninput="renderAdminVehicles()" placeholder="Search plate, model, or owner..."
-                 class="px-3.5 py-1.5 rounded-xl bg-slate-50 border border-border-grid text-xs w-64 focus:outline-none focus:border-primary"/>
+      <div class="bg-white rounded-2xl border border-border-grid p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <h2 class="text-sm font-bold">All Vehicles Grouped by Plate Number</h2>
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-border-grid">
+              <button type="button" onclick="setVehicleViewMode('gallery')" id="adm-veh-view-gallery"
+                      class="px-3 py-1 rounded-lg text-xs font-semibold bg-white text-primary shadow-2xs flex items-center gap-1">
+                <span class="material-symbols-outlined text-[15px]">grid_view</span>
+                <span>Gallery</span>
+              </button>
+              <button type="button" onclick="setVehicleViewMode('table')" id="adm-veh-view-table"
+                      class="px-3 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1">
+                <span class="material-symbols-outlined text-[15px]">table_rows</span>
+                <span>Table</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="adm-vehicle-search" type="text" oninput="renderAdminVehicles()" placeholder="Search plate, model, or owner..."
+                   class="px-3.5 py-1.5 rounded-xl bg-slate-50 border border-border-grid text-xs w-60 focus:outline-none focus:border-primary"/>
+            <button type="button" onclick="toggleSelectAllAdminVehicles()" id="adm-btn-select-all-veh"
+                    class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700">
+              Select All
+            </button>
+            <button type="button" onclick="bulkDeleteAdminVehicles()" id="adm-btn-bulk-delete-veh"
+                    class="hidden px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1 shadow-2xs">
+              <span class="material-symbols-outlined text-[15px]">delete_sweep</span>
+              <span id="adm-lbl-bulk-delete">Bulk Delete (0)</span>
+            </button>
+          </div>
         </div>
-        <div class="overflow-x-auto">
+
+        <!-- Gallery View (Thumbnails + Bulk Select + Hide/Show Post) -->
+        <div id="adm-vehicles-gallery" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+
+        <!-- Table View -->
+        <div id="adm-vehicles-table-wrap" class="hidden overflow-x-auto border border-border-grid rounded-xl">
           <table class="w-full text-left text-xs">
             <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[11px]">
               <tr>
+                <th class="px-3 py-3 w-8"></th>
                 <th class="px-4 py-3">Plate Number</th>
                 <th class="px-4 py-3">Vehicle Model</th>
                 <th class="px-4 py-3">Owner</th>
-                <th class="px-4 py-3">Ready</th>
-                <th class="px-4 py-3">Review</th>
-                <th class="px-4 py-3">Originals</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3">Ready / Rev / Orig</th>
                 <th class="px-4 py-3">Size</th>
                 <th class="px-4 py-3 text-right">Actions</th>
               </tr>
@@ -320,6 +352,21 @@ tailwind.config = {
         </div>
       </div>
     </section>
+
+    <!-- Full Image Preview Modal for Admin Vehicles Gallery -->
+    <div id="adm-image-preview-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-xs flex items-center justify-center p-4" onclick="closeAdminImagePreview()">
+      <div class="relative max-w-4xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+        <div class="px-4 py-3 border-b border-border-grid flex items-center justify-between">
+          <span id="adm-preview-caption" class="text-xs font-bold text-slate-700">Preview</span>
+          <button type="button" onclick="closeAdminImagePreview()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center">
+            <span class="material-symbols-outlined text-[18px]">close</span>
+          </button>
+        </div>
+        <div class="bg-slate-950 flex items-center justify-center max-h-[80vh]">
+          <img id="adm-preview-img" src="" alt="Admin Preview" class="max-h-[80vh] w-auto object-contain"/>
+        </div>
+      </div>
+    </div>
 
     <!-- =================================================================== -->
     <!-- TAB 4: STORAGE & IMAGE TELEMETRY                                    -->
@@ -487,13 +534,35 @@ tailwind.config = {
     renderAdminSettings();
   }
 
+  const ROLE_BADGES = {
+    admin: 'bg-[#d8e2ff] text-primary',
+    basic: 'bg-slate-100 text-slate-700',
+    premium_l1: 'bg-amber-100 text-amber-800',
+    premium_l2: 'bg-emerald-100 text-emerald-800'
+  };
+
   function renderAdminUsers() {
     const q = (document.getElementById('adm-user-search')?.value || '').trim().toLowerCase();
     const list = (adminData.users || []).filter(u => !q || u.email.toLowerCase().includes(q));
-    document.getElementById('adm-users-tbody').innerHTML = list.map(u => `
+    document.getElementById('adm-users-tbody').innerHTML = list.map(u => {
+      const roleVal = u.role || (u.id === 1 ? 'admin' : 'basic');
+      const roleCls = ROLE_BADGES[roleVal] || ROLE_BADGES.basic;
+      return `
       <tr>
         <td class="px-4 py-3 font-mono text-slate-500">#${u.id}</td>
-        <td class="px-4 py-3 font-semibold">${u.email} ${u.id === 1 ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-[#d8e2ff] text-primary text-[10px]">Admin</span>' : ''}</td>
+        <td class="px-4 py-3 font-semibold">${u.email}</td>
+        <td class="px-4 py-3">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${roleCls}">${u.role_label || roleVal}</span>
+            <select onchange="updateAdminUserRole(${u.id}, this.value)" ${u.id === 1 ? 'disabled title="Primary Admin #1 cannot be downgraded"' : ''}
+                    class="px-2 py-1 rounded-lg bg-slate-50 border border-border-grid text-[11px] font-semibold disabled:opacity-50">
+              <option value="admin" ${roleVal === 'admin' ? 'selected' : ''}>Admin</option>
+              <option value="basic" ${roleVal === 'basic' ? 'selected' : ''}>Basic User</option>
+              <option value="premium_l1" ${roleVal === 'premium_l1' ? 'selected' : ''}>Premium User L1</option>
+              <option value="premium_l2" ${roleVal === 'premium_l2' ? 'selected' : ''}>Premium User L2</option>
+            </select>
+          </div>
+        </td>
         <td class="px-4 py-3 uppercase text-[10px] font-bold">${u.auth_provider}</td>
         <td class="px-4 py-3">${u.cars_count}</td>
         <td class="px-4 py-3">${u.images_count}</td>
@@ -505,28 +574,153 @@ tailwind.config = {
           ${u.id !== 1 ? `<button type="button" onclick="deleteAdminUser(${u.id}, '${u.email}')" class="text-rose-600 font-semibold hover:underline">Delete</button>` : ''}
         </td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
+  }
+
+  let vehicleViewMode = 'gallery';
+  let selectedAdminVehicleKeys = new Set(); // "uid::car_id"
+
+  function setVehicleViewMode(mode) {
+    vehicleViewMode = mode === 'table' ? 'table' : 'gallery';
+    const isGal = vehicleViewMode === 'gallery';
+    document.getElementById('adm-vehicles-gallery').classList.toggle('hidden', !isGal);
+    document.getElementById('adm-vehicles-table-wrap').classList.toggle('hidden', isGal);
+    document.getElementById('adm-veh-view-gallery').className = isGal
+      ? 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-primary shadow-2xs flex items-center gap-1'
+      : 'px-3 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1';
+    document.getElementById('adm-veh-view-table').className = !isGal
+      ? 'px-3 py-1 rounded-lg text-xs font-semibold bg-white text-primary shadow-2xs flex items-center gap-1'
+      : 'px-3 py-1 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 flex items-center gap-1';
+  }
+
+  function updateAdminVehicleSelectionUI() {
+    const n = selectedAdminVehicleKeys.size;
+    const bulkBtn = document.getElementById('adm-btn-bulk-delete-veh');
+    const lbl = document.getElementById('adm-lbl-bulk-delete');
+    if (bulkBtn && lbl) {
+      bulkBtn.classList.toggle('hidden', n === 0);
+      lbl.textContent = `Bulk Delete (${n})`;
+    }
+  }
+
+  function toggleAdminVehicleSelect(uid, carId) {
+    const key = `${uid}::${carId}`;
+    if (selectedAdminVehicleKeys.has(key)) selectedAdminVehicleKeys.delete(key);
+    else selectedAdminVehicleKeys.add(key);
+    updateAdminVehicleSelectionUI();
+    renderAdminVehicles();
+  }
+
+  function toggleSelectAllAdminVehicles() {
+    const list = getFilteredAdminVehicles();
+    if (selectedAdminVehicleKeys.size >= list.length && list.length > 0) {
+      selectedAdminVehicleKeys.clear();
+    } else {
+      list.forEach(v => selectedAdminVehicleKeys.add(`${v.user_id}::${v.car_id}`));
+    }
+    updateAdminVehicleSelectionUI();
+    renderAdminVehicles();
+  }
+
+  function getFilteredAdminVehicles() {
+    const q = (document.getElementById('adm-vehicle-search')?.value || '').trim().toLowerCase();
+    return (adminData.vehicles || []).filter(v =>
+      !q || v.plate_display.toLowerCase().includes(q) || v.car_model.toLowerCase().includes(q) || v.owner_email.toLowerCase().includes(q)
+    );
+  }
+
+  function openAdminImagePreview(uid, carId, fname, plate) {
+    const modal = document.getElementById('adm-image-preview-modal');
+    document.getElementById('adm-preview-img').src = `/api/admin/media/${uid}/${encodeURIComponent(carId)}/${encodeURIComponent(fname)}?full=1`;
+    document.getElementById('adm-preview-caption').textContent = `${plate} — ${fname}`;
+    modal.classList.remove('hidden');
+  }
+
+  function closeAdminImagePreview() {
+    document.getElementById('adm-image-preview-modal').classList.add('hidden');
   }
 
   function renderAdminVehicles() {
-    const q = (document.getElementById('adm-vehicle-search')?.value || '').trim().toLowerCase();
-    const list = (adminData.vehicles || []).filter(v =>
-      !q || v.plate_display.toLowerCase().includes(q) || v.car_model.toLowerCase().includes(q) || v.owner_email.toLowerCase().includes(q)
-    );
-    document.getElementById('adm-vehicles-tbody').innerHTML = list.map(v => `
+    const list = getFilteredAdminVehicles();
+    updateAdminVehicleSelectionUI();
+
+    // 1. Render Gallery View with small thumbnails
+    const galEl = document.getElementById('adm-vehicles-gallery');
+    if (galEl) {
+      galEl.innerHTML = list.map(v => {
+        const key = `${v.user_id}::${v.car_id}`;
+        const checked = selectedAdminVehicleKeys.has(key);
+        const thumbs = (v.preview_files || []).slice(0, 4).map(fn => `
+          <button type="button" onclick="openAdminImagePreview(${v.user_id}, '${v.car_id}', '${fn}', '${v.plate_display}')"
+                  class="aspect-[4/3] rounded-lg overflow-hidden bg-slate-100 border border-border-grid hover:ring-2 hover:ring-primary transition-all">
+            <img src="/api/admin/media/${v.user_id}/${encodeURIComponent(v.car_id)}/${encodeURIComponent(fn)}"
+                 alt="${fn}" class="w-full h-full object-cover" loading="lazy"/>
+          </button>
+        `).join('');
+
+        return `
+          <div class="rounded-2xl border ${checked ? 'border-primary ring-2 ring-primary/20 bg-[#f8f9ff]' : 'border-border-grid bg-white'} p-4 space-y-3 flex flex-col justify-between transition-all">
+            <div class="space-y-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <label class="flex items-center gap-2 cursor-pointer min-w-0">
+                  <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleAdminVehicleSelect(${v.user_id}, '${v.car_id}')"
+                         class="w-4 h-4 rounded text-primary focus:ring-primary"/>
+                  <span class="px-2.5 py-0.5 rounded-lg bg-[#d8e2ff] text-primary font-bold text-xs uppercase truncate">${v.plate_display}</span>
+                </label>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${v.hidden ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'} shrink-0">
+                  ${v.hidden ? 'Hidden' : 'Visible'}
+                </span>
+              </div>
+
+              <div>
+                <p class="text-xs font-bold text-[#0b1c30] truncate">${v.car_model || 'Vehicle Listing'}</p>
+                <p class="text-[11px] text-slate-500 truncate">${v.owner_email} • ${fmtBytes(v.storage_bytes)}</p>
+              </div>
+
+              <div class="grid grid-cols-4 gap-1.5">
+                ${thumbs || '<div class="col-span-4 py-4 text-center text-[11px] text-slate-400 bg-slate-50 rounded-lg">No generated thumbnails</div>'}
+              </div>
+            </div>
+
+            <div class="pt-2.5 border-t border-border-grid flex items-center justify-between text-[11px]">
+              <span class="text-slate-500 font-medium">${v.output_count} ready • ${v.review_count} review</span>
+              <div class="flex items-center gap-2.5">
+                <button type="button" onclick="toggleAdminVehicleVisibility(${v.user_id}, '${v.car_id}', ${!v.hidden})"
+                        class="font-semibold ${v.hidden ? 'text-emerald-700' : 'text-amber-700'} hover:underline">
+                  ${v.hidden ? 'View / Show' : 'Hide Post'}
+                </button>
+                <button type="button" onclick="deleteAdminVehicle(${v.user_id}, '${v.car_id}')"
+                        class="font-semibold text-rose-600 hover:underline">
+                  Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('') || '<p class="col-span-full py-8 text-center text-xs text-slate-500">No vehicles found.</p>';
+    }
+
+    // 2. Render Table View
+    document.getElementById('adm-vehicles-tbody').innerHTML = list.map(v => {
+      const key = `${v.user_id}::${v.car_id}`;
+      const checked = selectedAdminVehicleKeys.has(key);
+      return `
       <tr>
+        <td class="px-3 py-3"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleAdminVehicleSelect(${v.user_id}, '${v.car_id}')" class="w-4 h-4 rounded text-primary"/></td>
         <td class="px-4 py-3"><span class="px-2.5 py-1 rounded-lg bg-[#d8e2ff] text-primary font-bold uppercase">${v.plate_display}</span></td>
         <td class="px-4 py-3 font-semibold">${v.car_model || '—'}</td>
         <td class="px-4 py-3 text-slate-600">${v.owner_email}</td>
-        <td class="px-4 py-3 text-emerald-700 font-semibold">${v.output_count}</td>
-        <td class="px-4 py-3 text-amber-700 font-semibold">${v.review_count}</td>
-        <td class="px-4 py-3 text-slate-500">${v.inbox_count}</td>
+        <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${v.hidden ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}">${v.hidden ? 'Hidden' : 'Visible'}</span></td>
+        <td class="px-4 py-3 text-slate-600">${v.output_count} / ${v.review_count} / ${v.inbox_count}</td>
         <td class="px-4 py-3">${fmtBytes(v.storage_bytes)}</td>
-        <td class="px-4 py-3 text-right">
+        <td class="px-4 py-3 text-right space-x-2">
+          <button type="button" onclick="toggleAdminVehicleVisibility(${v.user_id}, '${v.car_id}', ${!v.hidden})" class="font-semibold text-amber-700 hover:underline">${v.hidden ? 'Show' : 'Hide'}</button>
           <button type="button" onclick="deleteAdminVehicle(${v.user_id}, '${v.car_id}')" class="text-rose-600 font-semibold hover:underline">Delete</button>
         </td>
       </tr>
-    `).join('') || '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">No vehicles found.</td></tr>';
+    `;
+    }).join('') || '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-500">No vehicles found.</td></tr>';
   }
 
   function renderAdminStorage() {
@@ -609,6 +803,47 @@ tailwind.config = {
   async function deleteAdminUser(uid, email) {
     if (!confirm(`Delete account #${uid} (${email}) and all its photos?`)) return;
     await fetch(`/api/admin/users/${uid}`, { method: 'DELETE', credentials: 'same-origin' });
+    await loadAdminDashboard();
+  }
+
+  async function updateAdminUserRole(uid, newRole) {
+    const res = await fetch(`/api/admin/users/${uid}/role`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ role: newRole })
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.detail || 'Could not update user role.');
+    }
+    await loadAdminDashboard();
+  }
+
+  async function toggleAdminVehicleVisibility(uid, carId, hidden) {
+    await fetch(`/api/admin/cars/${uid}/${encodeURIComponent(carId)}/visibility`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ hidden })
+    });
+    await loadAdminDashboard();
+  }
+
+  async function bulkDeleteAdminVehicles() {
+    const items = Array.from(selectedAdminVehicleKeys).map(k => {
+      const [uid, cid] = k.split('::');
+      return { user_id: Number(uid), car_id: cid };
+    });
+    if (items.length === 0) return;
+    if (!confirm(`Bulk delete ${items.length} selected vehicle group(s)? This cannot be undone.`)) return;
+    await fetch('/api/admin/cars/bulk-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ items })
+    });
+    selectedAdminVehicleKeys.clear();
     await loadAdminDashboard();
   }
 
