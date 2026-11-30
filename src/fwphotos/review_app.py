@@ -512,6 +512,7 @@ def create_review_app(
                 "has_password": has_pw,
                 "auth_provider": str(db_user.get("auth_provider") or "email"),
                 "is_logged_in": True,
+                "is_admin": int(db_user["id"]) == 1,
                 "has_account": True,
                 "total_accounts": total_db_users,
                 "google_client_id": oauth_cfg["google_client_id"],
@@ -539,6 +540,7 @@ def create_review_app(
             "has_password": has_legacy_pw,
             "auth_provider": str(raw.get("auth_provider") or "email"),
             "is_logged_in": False,
+            "is_admin": False,
             "has_account": bool(total_db_users > 0 or has_legacy_pw),
             "total_accounts": total_db_users,
             "google_client_id": oauth_cfg["google_client_id"],
@@ -1508,11 +1510,17 @@ def create_review_app(
         payload: dict[str, Any] = Body(...),
         _user: str = Depends(verify_auth),
     ) -> JSONResponse:
-        """Save Google OAuth 2.0 Client ID and optional Client Secret in SQLite."""
+        """Save Google OAuth 2.0 Client ID and optional Client Secret in SQLite (Admin only)."""
+        tok = _get_session_token(request)
+        db_user = auth_db.get_user_by_session_token(tok) if tok else None
+        if db_user is None or int(db_user["id"]) != 1:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the Admin account (#1) can configure Google OAuth settings.",
+            )
         client_id = str(payload.get("google_client_id") or "").strip()
         client_secret = str(payload.get("google_client_secret") or "").strip()
         auth_db.save_oauth_config(client_id, client_secret)
-        tok = _get_session_token(request)
         return JSONResponse(
             content={
                 "ok": True,

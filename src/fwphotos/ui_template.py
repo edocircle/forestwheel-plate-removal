@@ -996,15 +996,29 @@ tailwind.config = {
               <span class="material-symbols-outlined text-[20px] text-outline group-hover:text-on-surface group-hover:translate-x-0.5 transition-all">chevron_right</span>
             </button>
 
-            <button type="button" onclick="openGoogleLoginModal(true)"
+            <button type="button" onclick="continueWithGoogle(true)"
                     class="w-full px-4 py-3.5 hover:bg-surface-container/70 transition-all flex items-center justify-between text-left group">
               <div class="flex items-center gap-3">
                 <div class="w-8 h-8 rounded-xl bg-white border border-outline-variant/30 flex items-center justify-center text-primary shadow-2xs">
                   <span class="material-symbols-outlined text-[18px]">add_link</span>
                 </div>
                 <div>
-                  <span class="text-sm font-semibold text-on-surface block">Google OAuth &amp; Email Link</span>
-                  <span class="text-[11px] text-on-surface-variant">Link Google email or configure OAuth Client ID</span>
+                  <span class="text-sm font-semibold text-on-surface block">Link Google Account</span>
+                  <span class="text-[11px] text-on-surface-variant">Connect your Google email for 1-click sign-in</span>
+                </div>
+              </div>
+              <span class="material-symbols-outlined text-[20px] text-outline group-hover:text-on-surface group-hover:translate-x-0.5 transition-all">chevron_right</span>
+            </button>
+
+            <button type="button" id="btn-admin-oauth-setup" onclick="openAdminOAuthModal()"
+                    class="hidden w-full px-4 py-3.5 hover:bg-surface-container/70 transition-all flex items-center justify-between text-left group">
+              <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-xl bg-white border border-outline-variant/30 flex items-center justify-center text-primary shadow-2xs">
+                  <span class="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+                </div>
+                <div>
+                  <span class="text-sm font-semibold text-on-surface block">Admin: Google OAuth 2.0 Setup</span>
+                  <span class="text-[11px] text-on-surface-variant">Configure site-wide Google Client ID &amp; Secret</span>
                 </div>
               </div>
               <span class="material-symbols-outlined text-[20px] text-outline group-hover:text-on-surface group-hover:translate-x-0.5 transition-all">chevron_right</span>
@@ -1193,42 +1207,59 @@ tailwind.config = {
       </div>
     </div>
 
-    <!-- Expandable Google Cloud OAuth 2.0 Client ID / Secret Configuration -->
-    <div class="pt-2 border-t border-outline-variant/30">
-      <button type="button" onclick="document.getElementById('oauth-config-drawer').classList.toggle('hidden')"
-              class="w-full flex items-center justify-between text-xs font-semibold text-on-surface-variant hover:text-on-surface py-1">
-        <span class="flex items-center gap-1.5">
-          <span class="material-symbols-outlined text-[16px]">settings</span>
-          <span>Configure Google Cloud OAuth 2.0 Client ID &amp; Secret</span>
-        </span>
-        <span class="material-symbols-outlined text-[18px]">expand_more</span>
-      </button>
+    <p id="google-login-feedback" class="text-xs font-semibold text-error hidden"></p>
+  </div>
+</div>
 
-      <div id="oauth-config-drawer" class="hidden mt-3 p-4 rounded-2xl bg-surface border border-outline-variant/30 space-y-3">
-        <p class="text-[11px] text-on-surface-variant leading-relaxed">
-          In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener" class="text-primary font-semibold underline">Google Cloud Console → Credentials</a>, create an <strong>OAuth 2.0 Web Client ID</strong> and add this Authorized Redirect URI:
-          <code id="oauth-callback-uri-hint" class="block mt-1 px-2.5 py-1.5 rounded-lg bg-white border border-outline-variant/40 text-[11px] font-mono text-on-surface select-all">http://127.0.0.1:8000/api/auth/google/callback</code>
-        </p>
-        <div>
-          <label class="block text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider mb-1">Google OAuth Client ID</label>
-          <input id="oauth-client-id-input" type="text" placeholder="1234567890-abc...apps.googleusercontent.com"
-                 class="w-full px-3 py-2 rounded-xl bg-white border border-outline-variant/40 text-xs font-mono text-on-surface focus:outline-none focus:border-primary"/>
+<!-- ========================================================================= -->
+<!-- ADMIN-ONLY GOOGLE OAUTH 2.0 CONFIGURATION MODAL                           -->
+<!-- ========================================================================= -->
+<div id="admin-oauth-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-white rounded-[28px] max-w-lg w-full p-6 sm:p-7 space-y-5 shadow-apple-float border border-outline-variant/30">
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-primary-fixed text-primary flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]">admin_panel_settings</span>
         </div>
         <div>
-          <label class="block text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider mb-1">Google OAuth Client Secret</label>
-          <input id="oauth-client-secret-input" type="password" placeholder="GOCSPX-..."
-                 class="w-full px-3 py-2 rounded-xl bg-white border border-outline-variant/40 text-xs font-mono text-on-surface focus:outline-none focus:border-primary"/>
+          <h3 class="text-base font-bold text-on-surface">Admin: Google OAuth 2.0 Setup</h3>
+          <p class="text-xs text-on-surface-variant">Site-wide credentials stored in SQLite (Admin #1 only).</p>
         </div>
-        <div class="flex justify-end">
-          <button type="button" onclick="saveGoogleOAuthConfig()"
-                  class="px-4 py-2 rounded-xl bg-on-surface hover:opacity-90 text-white text-xs font-semibold transition-all">
-            Save OAuth Credentials
-          </button>
-        </div>
+      </div>
+      <button type="button" onclick="closeAdminOAuthModal()" class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface">
+        <span class="material-symbols-outlined text-[18px]">close</span>
+      </button>
+    </div>
+
+    <div class="p-4 rounded-2xl bg-surface border border-outline-variant/30 space-y-3">
+      <p class="text-[11px] text-on-surface-variant leading-relaxed">
+        In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener" class="text-primary font-semibold underline">Google Cloud Console → Credentials</a>, create an <strong>OAuth 2.0 Web Client ID</strong> and add this Authorized Redirect URI:
+        <code id="oauth-callback-uri-hint" class="block mt-1 px-2.5 py-1.5 rounded-lg bg-white border border-outline-variant/40 text-[11px] font-mono text-on-surface select-all">http://127.0.0.1:8000/api/auth/google/callback</code>
+      </p>
+      <div>
+        <label class="block text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider mb-1">Google OAuth Client ID</label>
+        <input id="oauth-client-id-input" type="text" placeholder="1234567890-abc...apps.googleusercontent.com"
+               class="w-full px-3 py-2 rounded-xl bg-white border border-outline-variant/40 text-xs font-mono text-on-surface focus:outline-none focus:border-primary"/>
+      </div>
+      <div>
+        <label class="block text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider mb-1">Google OAuth Client Secret</label>
+        <input id="oauth-client-secret-input" type="password" placeholder="GOCSPX-..."
+               class="w-full px-3 py-2 rounded-xl bg-white border border-outline-variant/40 text-xs font-mono text-on-surface focus:outline-none focus:border-primary"/>
       </div>
     </div>
 
-    <p id="google-login-feedback" class="text-xs font-semibold text-error hidden"></p>
+    <p id="admin-oauth-feedback" class="text-xs font-semibold hidden"></p>
+
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="closeAdminOAuthModal()"
+              class="px-4 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-xs font-semibold text-on-surface transition-all">
+        Cancel
+      </button>
+      <button type="button" onclick="saveGoogleOAuthConfig()"
+              class="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-white text-xs font-semibold shadow-sm transition-all">
+        Save OAuth Credentials
+      </button>
+    </div>
   </div>
 </div>
 
@@ -3364,13 +3395,24 @@ tailwind.config = {
   function startGoogleOAuthRedirect() {
     const prof = (appState && appState.profile) ? appState.profile : {};
     if (!prof.google_client_id) {
-      const drawer = document.getElementById('oauth-config-drawer');
-      if (drawer) drawer.classList.remove('hidden');
-      showProfileFeedback('google-login-feedback', 'Please configure your Google Cloud OAuth Client ID & Secret below first, or connect your Google email directly.', true);
+      showProfileFeedback('google-login-feedback', 'Google OAuth is not configured by the site administrator yet. Use Google Email below or ask Admin to configure OAuth.', true);
       return;
     }
     const mode = googleModalLinkMode ? 'link' : 'login';
     window.location.href = `/api/auth/google/start?mode=${mode}`;
+  }
+
+  function openAdminOAuthModal() {
+    const modal = document.getElementById('admin-oauth-modal');
+    if (modal) modal.classList.remove('hidden');
+    const fb = document.getElementById('admin-oauth-feedback');
+    if (fb) fb.classList.add('hidden');
+    renderGoogleGsiButtonIfConfigured();
+  }
+
+  function closeAdminOAuthModal() {
+    const modal = document.getElementById('admin-oauth-modal');
+    if (modal) modal.classList.add('hidden');
   }
 
   async function saveGoogleOAuthConfig() {
@@ -3387,10 +3429,12 @@ tailwind.config = {
       if (res.ok) {
         appState.profile = data.profile;
         renderGoogleGsiButtonIfConfigured();
-        showProfileFeedback('google-login-feedback', 'Google OAuth 2.0 credentials saved to SQLite!', false);
+        showProfileFeedback('admin-oauth-feedback', 'Google OAuth 2.0 credentials saved to SQLite!', false);
+      } else {
+        showProfileFeedback('admin-oauth-feedback', data.detail || 'Could not save OAuth settings.', true);
       }
     } catch (err) {
-      showProfileFeedback('google-login-feedback', 'Could not save OAuth settings.', true);
+      showProfileFeedback('admin-oauth-feedback', 'Could not save OAuth settings.', true);
     }
   }
 
@@ -3402,8 +3446,6 @@ tailwind.config = {
       return;
     }
     openGoogleLoginModal(isLinking);
-    const drawer = document.getElementById('oauth-config-drawer');
-    if (drawer) drawer.classList.remove('hidden');
   }
 
   function openGoogleLoginModal(isLinking) {
@@ -3651,6 +3693,9 @@ tailwind.config = {
 
     const acctIdBadge = document.getElementById('profile-acct-id-badge');
     if (acctIdBadge) acctIdBadge.textContent = prof.user_id ? `SQLite #${prof.user_id}` : 'SQLite Active';
+
+    const adminOAuthBtn = document.getElementById('btn-admin-oauth-setup');
+    if (adminOAuthBtn) adminOAuthBtn.classList.toggle('hidden', !prof.is_admin);
 
     const acctAvatarEl = document.getElementById('profile-acct-avatar');
     if (acctAvatarEl) acctAvatarEl.textContent = ((activeEmail[0] || 'U')).toUpperCase();

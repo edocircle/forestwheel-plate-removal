@@ -738,7 +738,7 @@ def test_profile_signup_signin_google_and_password_change_without_username(tmp_p
     assert unlink_resp.json()["profile"]["google_linked"] is False
     assert unlink_resp.json()["profile"]["auth_provider"] == "email"
 
-    # 8. Configure Google OAuth 2.0 Client ID and verify /api/auth/google/start redirects to accounts.google.com
+    # 8. Configure Google OAuth 2.0 Client ID (Admin #1 allowed; unauthenticated rejected with 403)
     oauth_cfg_resp = client.post(
         "/api/profile/oauth-config",
         json={
@@ -748,6 +748,14 @@ def test_profile_signup_signin_google_and_password_change_without_username(tmp_p
     )
     assert oauth_cfg_resp.status_code == 200
     assert oauth_cfg_resp.json()["profile"]["google_oauth_configured"] is True
+
+    # Signed-out visitor must NOT be able to modify Google OAuth config
+    client.post("/api/profile/logout")
+    unauth_oauth = client.post(
+        "/api/profile/oauth-config",
+        json={"google_client_id": "evil", "google_client_secret": "evil"},
+    )
+    assert unauth_oauth.status_code == 403
 
     redir_resp = client.get("/api/auth/google/start?mode=login", follow_redirects=False)
     assert redir_resp.status_code == 302
