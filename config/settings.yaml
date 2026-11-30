@@ -36,6 +36,10 @@ output:
   active_profile: "website"
   jpeg_quality: 95
 
+upload:
+  max_image_px: 2048
+  jpeg_quality: 88
+
 sync:
   rclone_binary: "rclone"
   remote_name: "gdrive"

@@ -32,7 +32,7 @@ import numpy as np
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from PIL import Image
+from PIL import Image, ImageOps
 
 from fwphotos.auth_db import (
     AccountDatabase,
@@ -321,6 +321,37 @@ def create_review_app(
         if ext == ".webp":
             return "image/webp"
         return "image/jpeg"
+
+    def _resize_upload_bytes(
+        raw_bytes: bytes,
+        filename: str,
+        max_px: int,
+        quality: int,
+    ) -> tuple[bytes, str]:
+        """Downscale oversized uploads to max_px on the long edge (never upscaling) with EXIF orientation applied."""
+        if max_px <= 0:
+            return raw_bytes, filename
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as pil_img:
+                img = ImageOps.exif_transpose(pil_img)
+                w, h = img.size
+                needs_resize = max(w, h) > max_px
+                is_heic = Path(filename).suffix.lower() == ".heic"
+                if not needs_resize and not is_heic and len(raw_bytes) <= 1_200_000:
+                    return raw_bytes, filename
+                if needs_resize:
+                    scale = max_px / float(max(w, h))
+                    new_w = max(1, int(round(w * scale)))
+                    new_h = max(1, int(round(h * scale)))
+                    img = img.resize((new_w, new_h), Image.Resampling.LANCZOS)
+                rgb = img.convert("RGB")
+                buf = io.BytesIO()
+                rgb.save(buf, format="JPEG", quality=quality, optimize=True)
+                out_name = f"{Path(filename).stem}.jpg"
+                return buf.getvalue(), out_name
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Upload resize skipped for %s: %s", filename, exc)
+            return raw_bytes, filename
 
     def _sync_local_dir_to_s3(local_dir: Path, s3_folder: str, remove_local: bool = True) -> None:
         if not photo_storage.is_s3 or not local_dir.exists():
@@ -1828,15 +1859,21 @@ def create_review_app(
 
             saved_files: list[Path] = []
             ext_set = {e.lower() for e in supported_exts}
+            up_cfg = settings.get("upload", {})
+            upload_max_px = int(up_cfg.get("max_image_px", 2048))
+            upload_jpg_quality = int(up_cfg.get("jpeg_quality", 88))
             for up in files:
                 raw_name = Path(up.filename or "photo.jpg").name
                 safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_name)
                 suffix = Path(safe_name).suffix.lower()
                 if suffix not in ext_set:
                     continue
-                dest = car_inbox / safe_name
                 content = await up.read()
-                dest.write_bytes(content)
+                resized_bytes, out_name = _resize_upload_bytes(
+                    content, safe_name, max_px=upload_max_px, quality=upload_jpg_quality
+                )
+                dest = car_inbox / out_name
+                dest.write_bytes(resized_bytes)
                 saved_files.append(dest)
 
             if not saved_files:

@@ -884,6 +884,57 @@ def test_session_binding_across_upload_gallery_frames_and_profile(tmp_path: Path
     assert studio_resp.status_code == 200
 
 
+def test_upload_resizes_large_image_to_max_2048px(tmp_path: Path) -> None:
+    """Verify oversized uploads (>2048px) are downscaled to 2048px max edge while small photos are not upscaled."""
+    from PIL import Image
+
+    class _HighConfDetector(PlateDetector):
+        def __init__(self) -> None:
+            super().__init__(weights_path=Path("models/dummy.pt"), confidence_threshold=0.40)
+
+        def detect_array(
+            self, image_bgr: np.ndarray, min_conf: float | None = None
+        ) -> list[Detection]:
+            return [Detection(bbox=(40, 40, 240, 120), confidence=0.95)]
+
+    inbox_dir = tmp_path / "inbox_resize"
+    app = create_review_app(
+        config_path=Path("config/settings.yaml"),
+        review_dir_override=tmp_path / "rev_resize",
+        output_dir_override=tmp_path / "out_resize",
+        inbox_dir_override=inbox_dir,
+        decisions_file_override=tmp_path / "dec_resize.json",
+        state_file_override=tmp_path / "st_resize.json",
+        detector=_HighConfDetector(),
+    )
+    client = TestClient(app)
+
+    # 1. Oversized 3200x2400 photo -> resized to 2048x1536
+    big_img = np.full((2400, 3200, 3), (60, 100, 140), dtype=np.uint8)
+    _, big_buf = cv2.imencode(".jpg", big_img)
+
+    # 2. Small 600x400 photo -> kept at 600x400 (never upscaled)
+    small_img = np.full((400, 600, 3), (80, 120, 160), dtype=np.uint8)
+    _, small_buf = cv2.imencode(".jpg", small_img)
+
+    resp = client.post(
+        "/api/upload",
+        data={"car_id": "SGP 2048 R", "ratio": "1:1"},
+        files=[
+            ("files", ("big_photo.jpg", big_buf.tobytes(), "image/jpeg")),
+            ("files", ("small_photo.jpg", small_buf.tobytes(), "image/jpeg")),
+        ],
+    )
+    assert resp.status_code == 200
+    assert resp.json()["output_count"] == 2
+
+    with Image.open(inbox_dir / "SGP-2048-R" / "big_photo.jpg") as saved_big:
+        assert saved_big.size == (2048, 1536)
+
+    with Image.open(inbox_dir / "SGP-2048-R" / "small_photo.jpg") as saved_small:
+        assert saved_small.size == (600, 400)
+
+
 
 
 
