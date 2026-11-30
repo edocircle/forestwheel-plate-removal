@@ -1010,18 +1010,18 @@ tailwind.config = {
               <span class="material-symbols-outlined text-[20px] text-outline group-hover:text-on-surface group-hover:translate-x-0.5 transition-all">chevron_right</span>
             </button>
 
-            <button type="button" id="btn-admin-oauth-setup" onclick="openAdminOAuthModal()"
-                    class="hidden w-full px-4 py-3.5 hover:bg-surface-container/70 transition-all flex items-center justify-between text-left group">
+            <button type="button" id="btn-admin-oauth-setup" onclick="window.location.href='/admin'"
+                    class="hidden w-full px-4 py-3.5 hover:bg-primary-fixed/30 transition-all flex items-center justify-between text-left group">
               <div class="flex items-center gap-3">
-                <div class="w-8 h-8 rounded-xl bg-white border border-outline-variant/30 flex items-center justify-center text-primary shadow-2xs">
+                <div class="w-8 h-8 rounded-xl bg-primary-fixed border border-primary/20 flex items-center justify-center text-primary shadow-2xs">
                   <span class="material-symbols-outlined text-[18px]">admin_panel_settings</span>
                 </div>
                 <div>
-                  <span class="text-sm font-semibold text-on-surface block">Admin: Google OAuth 2.0 Setup</span>
-                  <span class="text-[11px] text-on-surface-variant">Configure site-wide Google Client ID &amp; Secret</span>
+                  <span class="text-sm font-semibold text-primary block">Open Admin Dashboard</span>
+                  <span class="text-[11px] text-on-surface-variant">Users, cars by plate, storage &amp; Google OAuth setup</span>
                 </div>
               </div>
-              <span class="material-symbols-outlined text-[20px] text-outline group-hover:text-on-surface group-hover:translate-x-0.5 transition-all">chevron_right</span>
+              <span class="material-symbols-outlined text-[20px] text-primary group-hover:translate-x-0.5 transition-all">open_in_new</span>
             </button>
 
             <button type="button" onclick="openSecuritySessionsModal()"

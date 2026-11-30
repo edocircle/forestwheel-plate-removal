@@ -597,6 +597,72 @@ class AccountDatabase:
             ).fetchall()
         return [dict(r) for r in rows]
 
+    def list_all_users(self) -> list[dict[str, Any]]:
+        """Return all registered accounts with active session counts (public-safe fields only)."""
+        now_iso = _utc_iso()
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    u.id, u.email, u.auth_provider, u.google_email, u.google_name,
+                    u.failed_login_attempts, u.locked_until, u.created_at, u.last_login_at,
+                    (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at >= ?) AS active_sessions
+                FROM users u
+                ORDER BY u.id ASC
+                """,
+                (now_iso,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_recent_audit_logs(self, limit: int = 40) -> list[dict[str, Any]]:
+        """Return the most recent site-wide security audit events."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT user_id, event_type, email, ip_address, detail, created_at
+                FROM security_audit_log
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def revoke_all_user_sessions(self, user_id: int, ip_address: str = "") -> int:
+        """Revoke all active sessions for a user (Admin action)."""
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            deleted = int(cur.rowcount or 0)
+        user = self.get_user_by_id(user_id)
+        if user:
+            self.log_event(
+                "admin_sessions_revoked",
+                email=user["email"],
+                user_id=user_id,
+                ip_address=ip_address,
+                detail=f"Admin revoked {deleted} session(s)",
+            )
+        return deleted
+
+    def delete_user_account(self, user_id: int, ip_address: str = "") -> bool:
+        """Delete a non-admin user account and its sessions."""
+        if int(user_id) == 1:
+            raise ValueError("Cannot delete the primary Admin account (#1).")
+        user = self.get_user_by_id(user_id)
+        if not user:
+            return False
+        with self._connect() as conn:
+            conn.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+            conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        self.log_event(
+            "admin_user_deleted",
+            email=user["email"],
+            user_id=None,
+            ip_address=ip_address,
+            detail=f"Admin deleted account #{user_id} ({user['email']})",
+        )
+        return True
+
 
 def verify_google_id_token(id_token: str, expected_client_id: str = "") -> dict[str, str]:
     """Cryptographically verify a Google ID token via Google's tokeninfo endpoint."""

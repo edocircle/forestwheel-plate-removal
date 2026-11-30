@@ -34,6 +34,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from PIL import Image, ImageOps
 
+from fwphotos.admin_ui import ADMIN_DASHBOARD_HTML
 from fwphotos.auth_db import (
     AccountDatabase,
     exchange_google_oauth_code,
@@ -2927,5 +2928,280 @@ def create_review_app(
                 "output_path": last_out_path,
             }
         )
+
+    # =========================================================================
+    # ADMIN CONSOLE (/admin & /api/admin/*) — Restricted to Admin Account (#1)
+    # =========================================================================
+    def _require_admin_user(request: Request) -> dict[str, Any]:
+        tok = _get_session_token(request)
+        db_user = auth_db.get_user_by_session_token(tok) if tok else None
+        if db_user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Admin sign-in required.",
+            )
+        if int(db_user["id"]) != 1:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the Admin account (#1) can access the Admin Dashboard.",
+            )
+        return db_user
+
+    def _dir_size_and_count(folder: Path) -> tuple[int, int]:
+        if not folder.exists():
+            return 0, 0
+        total_b = 0
+        count = 0
+        ext_set = {e.lower() for e in supported_exts}
+        for p in folder.rglob("*"):
+            if p.is_file():
+                try:
+                    total_b += p.stat().st_size
+                    if p.suffix.lower() in ext_set:
+                        count += 1
+                except OSError:
+                    continue
+        return total_b, count
+
+    def _user_dirs_for_id(uid: int) -> dict[str, Path]:
+        if uid == 1:
+            return {
+                "root": base_data_root,
+                "output": base_output_dir,
+                "review": base_review_dir,
+                "inbox": base_inbox_dir,
+                "cache": base_output_dir / "_covered_cache",
+                "meta": base_data_root / "cars_metadata.json",
+            }
+        u_root = base_data_root / "accounts_data" / f"user_{uid}"
+        return {
+            "root": u_root,
+            "output": u_root / "output",
+            "review": u_root / "review",
+            "inbox": u_root / "inbox",
+            "cache": u_root / "output" / "_covered_cache",
+            "meta": u_root / "cars_metadata.json",
+        }
+
+    @app.get("/admin", response_class=HTMLResponse)
+    def admin_page(_user: str = Depends(verify_auth)) -> HTMLResponse:
+        """Render the Stitch-aligned PlateRemoval Admin Dashboard."""
+        return HTMLResponse(content=ADMIN_DASHBOARD_HTML)
+
+    @app.get("/api/admin/overview")
+    def api_admin_overview(
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Return system-wide telemetry: users, vehicles by plate, image counts, storage usage, and audit log."""
+        admin_user = _require_admin_user(request)
+        all_users = auth_db.list_all_users()
+        oauth_cfg = _get_oauth_cfg()
+        up_cfg = settings.get("upload", {})
+
+        users_summary: list[dict[str, Any]] = []
+        vehicles_list: list[dict[str, Any]] = []
+        total_cars = 0
+        total_ready_cars = 0
+        total_review_cars = 0
+        active_users_with_posts = 0
+        total_active_sessions = 0
+        total_output_images = 0
+        total_review_images = 0
+        total_inbox_images = 0
+        output_bytes_all = 0
+        review_bytes_all = 0
+        inbox_bytes_all = 0
+        cache_bytes_all = 0
+
+        for u in all_users:
+            uid = int(u["id"])
+            total_active_sessions += int(u.get("active_sessions") or 0)
+            udirs = _user_dirs_for_id(uid)
+            meta_dict = _load_json_dict(udirs["meta"])
+
+            u_out_b, u_out_c = _dir_size_and_count(udirs["output"])
+            u_cache_b, u_cache_c = _dir_size_and_count(udirs["cache"])
+            u_out_b = max(0, u_out_b - u_cache_b)
+            u_out_c = max(0, u_out_c - u_cache_c)
+            u_rev_b, u_rev_c = _dir_size_and_count(udirs["review"])
+            u_in_b, u_in_c = _dir_size_and_count(udirs["inbox"])
+
+            output_bytes_all += u_out_b
+            review_bytes_all += u_rev_b
+            inbox_bytes_all += u_in_b
+            cache_bytes_all += u_cache_b
+            total_output_images += u_out_c
+            total_review_images += u_rev_c
+            total_inbox_images += u_in_c
+
+            # Collect car IDs for this user
+            car_ids: set[str] = set()
+            for folder_p in (udirs["output"], udirs["review"], udirs["inbox"]):
+                if folder_p.exists():
+                    for sub in folder_p.iterdir():
+                        if sub.is_dir() and not sub.name.startswith("_"):
+                            car_ids.add(sub.name)
+
+            u_cars = len(car_ids)
+            if u_cars > 0:
+                active_users_with_posts += 1
+            total_cars += u_cars
+
+            for cid in sorted(car_ids):
+                c_out_b, c_out_c = _dir_size_and_count(udirs["output"] / cid)
+                c_rev_b, c_rev_c = _dir_size_and_count(udirs["review"] / cid)
+                c_in_b, c_in_c = _dir_size_and_count(udirs["inbox"] / cid)
+                c_cache_b, _ = _dir_size_and_count(udirs["cache"] / cid)
+                if c_out_c > 0:
+                    total_ready_cars += 1
+                if c_rev_c > 0:
+                    total_review_cars += 1
+                c_meta = meta_dict.get(cid, {})
+                vehicles_list.append(
+                    {
+                        "user_id": uid,
+                        "owner_email": u["email"],
+                        "car_id": cid,
+                        "plate_display": str(c_meta.get("plate_display") or cid),
+                        "car_model": str(c_meta.get("car_model") or ""),
+                        "car_price": str(c_meta.get("car_price") or ""),
+                        "output_count": c_out_c,
+                        "review_count": c_rev_c,
+                        "inbox_count": c_in_c,
+                        "storage_bytes": c_out_b + c_rev_b + c_in_b + c_cache_b,
+                        "updated_at": str(c_meta.get("updated_at") or ""),
+                    }
+                )
+
+            u_total_b = u_out_b + u_rev_b + u_in_b + u_cache_b
+            u_total_imgs = u_out_c + u_rev_c + u_in_c
+            users_summary.append(
+                {
+                    **u,
+                    "cars_count": u_cars,
+                    "images_count": u_total_imgs,
+                    "storage_bytes": u_total_b,
+                }
+            )
+
+        db_bytes = accounts_db_file.stat().st_size if accounts_db_file.is_file() else 0
+        total_storage_bytes = output_bytes_all + review_bytes_all + inbox_bytes_all + cache_bytes_all + db_bytes
+
+        try:
+            du = shutil.disk_usage(base_data_root if base_data_root.exists() else Path("."))
+            disk_total, disk_used, disk_free = int(du.total), int(du.used), int(du.free)
+        except OSError:
+            disk_total, disk_used, disk_free = 0, 0, 0
+
+        return JSONResponse(
+            content={
+                "ok": True,
+                "admin_email": admin_user["email"],
+                "summary": {
+                    "total_cars": total_cars,
+                    "total_ready_cars": total_ready_cars,
+                    "total_review_cars": total_review_cars,
+                    "total_users": len(all_users),
+                    "active_users_with_posts": active_users_with_posts,
+                    "total_active_sessions": total_active_sessions,
+                    "total_images": total_output_images + total_review_images + total_inbox_images,
+                    "total_output_images": total_output_images,
+                    "total_review_images": total_review_images,
+                    "total_inbox_images": total_inbox_images,
+                    "output_bytes": output_bytes_all,
+                    "review_bytes": review_bytes_all,
+                    "inbox_bytes": inbox_bytes_all,
+                    "cache_bytes": cache_bytes_all,
+                    "db_bytes": db_bytes,
+                    "total_storage_bytes": total_storage_bytes,
+                    "disk_total_bytes": disk_total,
+                    "disk_used_bytes": disk_used,
+                    "disk_free_bytes": disk_free,
+                    "storage_backend": "s3" if photo_storage.is_s3 else "local",
+                    "s3_bucket": getattr(photo_storage, "bucket", ""),
+                },
+                "users": users_summary,
+                "vehicles": vehicles_list,
+                "audit_logs": auth_db.list_recent_audit_logs(limit=40),
+                "runtime_config": {
+                    "storage_backend": "s3" if photo_storage.is_s3 else "local",
+                    "google_client_id": oauth_cfg["google_client_id"],
+                    "upload_max_px": int(up_cfg.get("max_image_px", 2048)),
+                    "upload_jpeg_quality": int(up_cfg.get("jpeg_quality", 88)),
+                    "output_jpeg_quality": jpeg_quality,
+                    "confidence_threshold": float(det_cfg.get("confidence_threshold", 0.40)),
+                    "max_inference_size": int(det_cfg.get("max_inference_size", 800)),
+                    "weights_path": str(det_cfg.get("weights_path", "models/plate_yolov8n.pt")),
+                },
+            }
+        )
+
+    @app.post("/api/admin/users/{uid}/revoke-sessions")
+    def api_admin_revoke_user_sessions(
+        uid: int,
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: revoke all active sessions for a user."""
+        _require_admin_user(request)
+        revoked = auth_db.revoke_all_user_sessions(uid, ip_address=_client_ip(request))
+        return JSONResponse(content={"ok": True, "user_id": uid, "revoked": revoked})
+
+    @app.delete("/api/admin/users/{uid}")
+    def api_admin_delete_user(
+        uid: int,
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: delete a non-admin user account and its workspace folder."""
+        _require_admin_user(request)
+        try:
+            deleted = auth_db.delete_user_account(uid, ip_address=_client_ip(request))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not deleted:
+            raise HTTPException(status_code=404, detail="User not found.")
+        u_root = base_data_root / "accounts_data" / f"user_{uid}"
+        if u_root.exists():
+            shutil.rmtree(u_root, ignore_errors=True)
+        return JSONResponse(content={"ok": True, "deleted_user_id": uid})
+
+    @app.delete("/api/admin/cars/{uid}/{car_id}")
+    def api_admin_delete_car(
+        uid: int,
+        car_id: str,
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: delete a specific car group owned by user uid."""
+        _require_admin_user(request)
+        safe_c = _validate_path_segment(car_id)
+        udirs = _user_dirs_for_id(uid)
+        for key in ("output", "review", "inbox", "cache"):
+            target = udirs[key] / safe_c
+            if target.exists():
+                shutil.rmtree(target, ignore_errors=True)
+        meta = _load_json_dict(udirs["meta"])
+        if safe_c in meta:
+            meta.pop(safe_c, None)
+            _save_json_dict(udirs["meta"], meta)
+        return JSONResponse(content={"ok": True, "user_id": uid, "car_id": safe_c})
+
+    @app.post("/api/admin/storage/clear-cache")
+    def api_admin_clear_cache(
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: clear _covered_cache across all user accounts to free disk space."""
+        _require_admin_user(request)
+        freed = 0
+        for u in auth_db.list_all_users():
+            udirs = _user_dirs_for_id(int(u["id"]))
+            cache_b, _ = _dir_size_and_count(udirs["cache"])
+            if udirs["cache"].exists():
+                shutil.rmtree(udirs["cache"], ignore_errors=True)
+            freed += cache_b
+        return JSONResponse(content={"ok": True, "freed_bytes": freed})
 
     return app

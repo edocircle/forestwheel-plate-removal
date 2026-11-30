@@ -943,6 +943,58 @@ def test_upload_resizes_large_image_to_max_2048px(tmp_path: Path) -> None:
         assert saved_small.size == (600, 400)
 
 
+def test_admin_dashboard_overview_user_management_and_authorization(tmp_path: Path) -> None:
+    """Verify /admin HTML, Admin (#1) telemetry access, non-admin 403 block, and user/vehicle management."""
+    client, _, _, _ = _setup_review_fixture(tmp_path)
+
+    # 1. /admin page loads cleanly
+    page = client.get("/admin")
+    assert page.status_code == 200
+    assert "PlateRemoval Admin" in page.text
+
+    # 2. Unauthenticated /api/admin/overview is rejected with 401
+    assert client.get("/api/admin/overview").status_code == 401
+
+    # 3. Register Admin (#1) and upload a photo
+    r1 = client.post(
+        "/api/profile/register",
+        json={"email": "admin@forestwheel.com", "password": "admin-pass", "confirm_password": "admin-pass"},
+    )
+    assert r1.status_code == 200
+    img = np.full((200, 300, 3), 120, dtype=np.uint8)
+    _, buf = cv2.imencode(".jpg", img)
+    client.post(
+        "/api/upload",
+        data={"car_id": "SBA 1000 A", "car_model": "Admin Test Car"},
+        files=[("files", ("a.jpg", buf.tobytes(), "image/jpeg"))],
+    )
+
+    # 4. Register User (#2) -> non-admin must be blocked with 403 on /api/admin/overview
+    r2 = client.post(
+        "/api/profile/register",
+        json={"email": "staff@forestwheel.com", "password": "staff-pass", "confirm_password": "staff-pass"},
+    )
+    assert r2.status_code == 200
+    assert client.get("/api/admin/overview").status_code == 403
+
+    # 5. Sign back in as Admin (#1) -> full telemetry returned
+    client.post(
+        "/api/profile/login",
+        json={"email": "admin@forestwheel.com", "password": "admin-pass"},
+    )
+    ov_resp = client.get("/api/admin/overview")
+    assert ov_resp.status_code == 200
+    ov = ov_resp.json()
+    assert ov["summary"]["total_users"] == 2
+    assert ov["summary"]["total_cars"] >= 1
+    assert ov["summary"]["total_images"] >= 1
+    assert ov["summary"]["total_storage_bytes"] > 0
+
+    # 6. Admin can delete non-admin User (#2), but cannot delete Admin (#1)
+    assert client.delete("/api/admin/users/1").status_code == 400
+    assert client.delete("/api/admin/users/2").status_code == 200
+
+
 
 
 
