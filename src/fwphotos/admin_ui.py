@@ -424,6 +424,56 @@ tailwind.config = {
           <h2 class="text-sm font-bold">Active Pipeline &amp; Storage Runtime Config</h2>
           <div id="adm-runtime-config-list" class="divide-y divide-border-grid text-xs"></div>
         </div>
+
+        <div class="lg:col-span-2 bg-white rounded-2xl p-6 border border-border-grid space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold">Email OTP Activation &amp; SMTP Server</h2>
+              <p class="text-xs text-slate-500 mt-0.5">Send a 6-digit OTP to new users before they can sign in.</p>
+            </div>
+            <label class="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+              <input id="adm-smtp-require-otp" type="checkbox" class="w-4 h-4 rounded text-primary focus:ring-primary"/>
+              <span>Require Email OTP Activation</span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div class="lg:col-span-2">
+              <label class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">SMTP Host</label>
+              <input id="adm-smtp-host" type="text" placeholder="smtp.gmail.com"
+                     class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid text-xs font-mono"/>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Port</label>
+              <input id="adm-smtp-port" type="number" value="587"
+                     class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid text-xs font-mono"/>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">SMTP Username</label>
+              <input id="adm-smtp-user" type="text" placeholder="noreply@forestwheel.com"
+                     class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid text-xs font-mono"/>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">SMTP Password / App Key</label>
+              <input id="adm-smtp-pass" type="password" placeholder="••••••••"
+                     class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid text-xs font-mono"/>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">From Email Address</label>
+              <input id="adm-smtp-from" type="email" placeholder="noreply@forestwheel.com"
+                     class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid text-xs font-mono"/>
+            </div>
+            <div class="flex items-center justify-end gap-3">
+              <p id="adm-smtp-feedback" class="text-xs font-semibold hidden"></p>
+              <button type="button" onclick="saveAdminSmtp()"
+                      class="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-dark text-white text-xs font-semibold shadow-sm">
+                Save SMTP &amp; OTP Settings
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -550,7 +600,10 @@ tailwind.config = {
       return `
       <tr>
         <td class="px-4 py-3 font-mono text-slate-500">#${u.id}</td>
-        <td class="px-4 py-3 font-semibold">${u.email}</td>
+        <td class="px-4 py-3 font-semibold">
+          ${u.email}
+          ${u.is_active === false ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">Pending OTP</span>' : ''}
+        </td>
         <td class="px-4 py-3">
           <div class="flex items-center gap-2">
             <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${roleCls}">${u.role_label || roleVal}</span>
@@ -570,6 +623,7 @@ tailwind.config = {
         <td class="px-4 py-3">${u.active_sessions}</td>
         <td class="px-4 py-3 text-slate-500">${(u.last_login_at || '—').slice(0, 19).replace('T', ' ')}</td>
         <td class="px-4 py-3 text-right space-x-2">
+          ${u.is_active === false ? `<button type="button" onclick="activateAdminUser(${u.id})" class="text-emerald-700 font-semibold hover:underline">Activate</button>` : ''}
           <button type="button" onclick="revokeUserSessions(${u.id})" class="text-primary font-semibold hover:underline">Revoke Sessions</button>
           ${u.id !== 1 ? `<button type="button" onclick="deleteAdminUser(${u.id}, '${u.email}')" class="text-rose-600 font-semibold hover:underline">Delete</button>` : ''}
         </td>
@@ -768,6 +822,45 @@ tailwind.config = {
     document.getElementById('adm-runtime-config-list').innerHTML = rows.map(([k, v]) => `
       <div class="py-2.5 flex justify-between gap-4"><span class="text-slate-500">${k}</span><span class="font-semibold font-mono text-right">${v}</span></div>
     `).join('');
+
+    const smtp = adminData.smtp_config || {};
+    const hEl = document.getElementById('adm-smtp-host');
+    if (hEl && smtp.smtp_host && !hEl.value) hEl.value = smtp.smtp_host;
+    const pEl = document.getElementById('adm-smtp-port');
+    if (pEl && smtp.smtp_port) pEl.value = smtp.smtp_port;
+    const uEl = document.getElementById('adm-smtp-user');
+    if (uEl && smtp.smtp_user && !uEl.value) uEl.value = smtp.smtp_user;
+    const fEl = document.getElementById('adm-smtp-from');
+    if (fEl && smtp.smtp_from_email && !fEl.value) fEl.value = smtp.smtp_from_email;
+    const reqEl = document.getElementById('adm-smtp-require-otp');
+    if (reqEl) reqEl.checked = Boolean(smtp.require_email_activation);
+  }
+
+  async function activateAdminUser(uid) {
+    await fetch(`/api/admin/users/${uid}/activate`, { method: 'POST', credentials: 'same-origin' });
+    await loadAdminDashboard();
+  }
+
+  async function saveAdminSmtp() {
+    const payload = {
+      smtp_host: document.getElementById('adm-smtp-host').value.trim(),
+      smtp_port: Number(document.getElementById('adm-smtp-port').value || 587),
+      smtp_user: document.getElementById('adm-smtp-user').value.trim(),
+      smtp_password: document.getElementById('adm-smtp-pass').value.trim(),
+      smtp_from_email: document.getElementById('adm-smtp-from').value.trim(),
+      require_email_activation: Boolean(document.getElementById('adm-smtp-require-otp').checked)
+    };
+    const res = await fetch('/api/admin/smtp-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload)
+    });
+    const fb = document.getElementById('adm-smtp-feedback');
+    fb.textContent = res.ok ? 'SMTP & Email OTP settings saved!' : 'Failed to save SMTP settings.';
+    fb.className = res.ok ? 'text-xs font-semibold text-emerald-700' : 'text-xs font-semibold text-rose-600';
+    fb.classList.remove('hidden');
+    if (res.ok) await loadAdminDashboard();
   }
 
   async function submitAdminLogin() {

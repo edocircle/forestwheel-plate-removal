@@ -1023,6 +1023,96 @@ def test_admin_dashboard_overview_user_management_and_authorization(tmp_path: Pa
     assert client.delete("/api/admin/users/2").status_code == 200
 
 
+def test_email_otp_account_activation_flow(tmp_path: Path, monkeypatch) -> None:
+    """Verify SMTP-backed 6-digit OTP activation blocks login until verified and activates upon valid OTP."""
+    import re
+    import smtplib
+
+    sent_messages: list[str] = []
+
+    class _FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: int = 15) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def ehlo(self) -> None:
+            pass
+
+        def starttls(self) -> None:
+            pass
+
+        def login(self, user: str, password: str) -> None:
+            pass
+
+        def send_message(self, msg) -> None:
+            sent_messages.append(str(msg.get_content()))
+
+    monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+    client, _, _, _ = _setup_review_fixture(tmp_path)
+
+    # 1. Register Admin (#1) and enable Email OTP Activation + SMTP settings
+    client.post(
+        "/api/profile/register",
+        json={"email": "admin@forestwheel.com", "password": "admin-pass", "confirm_password": "admin-pass"},
+    )
+    smtp_resp = client.post(
+        "/api/admin/smtp-config",
+        json={
+            "smtp_host": "smtp.example.com",
+            "smtp_port": 587,
+            "smtp_user": "noreply@forestwheel.com",
+            "smtp_password": "smtp-secret-password",
+            "smtp_from_email": "noreply@forestwheel.com",
+            "require_email_activation": True,
+        },
+    )
+    assert smtp_resp.status_code == 200
+    client.post("/api/profile/logout")
+
+    # 2. New user registers -> requires_activation=True, OTP emailed, not logged in yet
+    reg2 = client.post(
+        "/api/profile/register",
+        json={"email": "newdealer@sgcars.com", "password": "dealer-pass", "confirm_password": "dealer-pass"},
+    )
+    assert reg2.status_code == 200
+    reg2_data = reg2.json()
+    assert reg2_data["requires_activation"] is True
+    assert reg2_data["profile"]["is_logged_in"] is False
+    assert len(sent_messages) == 1
+
+    match = re.search(r"\b(\d{6})\b", sent_messages[0])
+    assert match is not None
+    otp_code = match.group(1)
+
+    # 3. Attempting to log in before OTP verification is blocked with 403 requires_activation
+    blocked_login = client.post(
+        "/api/profile/login",
+        json={"email": "newdealer@sgcars.com", "password": "dealer-pass"},
+    )
+    assert blocked_login.status_code == 403
+    assert blocked_login.json()["requires_activation"] is True
+
+    # 4. Wrong OTP fails with 400; valid OTP activates and signs in
+    bad_otp = client.post(
+        "/api/profile/verify-otp",
+        json={"email": "newdealer@sgcars.com", "otp": "000000" if otp_code != "000000" else "999999"},
+    )
+    assert bad_otp.status_code == 400
+
+    good_otp = client.post(
+        "/api/profile/verify-otp",
+        json={"email": "newdealer@sgcars.com", "otp": otp_code},
+    )
+    assert good_otp.status_code == 200
+    assert good_otp.json()["profile"]["is_logged_in"] is True
+    assert good_otp.json()["profile"]["email"] == "newdealer@sgcars.com"
+
+
 
 
 

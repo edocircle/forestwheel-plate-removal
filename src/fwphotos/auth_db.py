@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import secrets
+import smtplib
 import sqlite3
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +85,9 @@ class AccountDatabase:
                     google_picture TEXT NOT NULL DEFAULT '',
                     auth_provider TEXT NOT NULL DEFAULT 'email',
                     role TEXT NOT NULL DEFAULT 'basic',
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    activation_otp_hash TEXT NOT NULL DEFAULT '',
+                    activation_otp_expires_at TEXT NOT NULL DEFAULT '',
                     failed_login_attempts INTEGER NOT NULL DEFAULT 0,
                     locked_until TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
@@ -115,12 +121,29 @@ class AccountDatabase:
                     google_client_secret TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL DEFAULT ''
                 );
+
+                CREATE TABLE IF NOT EXISTS smtp_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    smtp_host TEXT NOT NULL DEFAULT '',
+                    smtp_port INTEGER NOT NULL DEFAULT 587,
+                    smtp_user TEXT NOT NULL DEFAULT '',
+                    smtp_password TEXT NOT NULL DEFAULT '',
+                    smtp_from_email TEXT NOT NULL DEFAULT '',
+                    require_email_activation INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL DEFAULT ''
+                );
                 """
             )
             cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(users)").fetchall()}
             if "role" not in cols:
                 conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'basic'")
                 conn.execute("UPDATE users SET role = 'admin' WHERE id = 1")
+            if "is_active" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+            if "activation_otp_hash" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN activation_otp_hash TEXT NOT NULL DEFAULT ''")
+            if "activation_otp_expires_at" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN activation_otp_expires_at TEXT NOT NULL DEFAULT ''")
 
     def log_event(
         self,
@@ -177,6 +200,68 @@ class AccountDatabase:
             )
         return self.get_oauth_config()
 
+    def get_smtp_config(self, environ: dict[str, str] | None = None) -> dict[str, Any]:
+        """Return SMTP settings and email OTP activation flag (SQLite overrides or env fallback)."""
+        env_map = os.environ if environ is None else environ
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM smtp_settings WHERE id = 1").fetchone()
+        host = (str(row["smtp_host"]).strip() if row else "") or str(env_map.get("FW_SMTP_HOST", "")).strip()
+        port = int(row["smtp_port"]) if (row and row["smtp_port"]) else int(env_map.get("FW_SMTP_PORT", "587") or 587)
+        user = (str(row["smtp_user"]).strip() if row else "") or str(env_map.get("FW_SMTP_USER", "")).strip()
+        password = (str(row["smtp_password"]).strip() if row else "") or str(env_map.get("FW_SMTP_PASS", "")).strip()
+        from_email = (str(row["smtp_from_email"]).strip() if row else "") or str(env_map.get("FW_SMTP_FROM", "")).strip() or user
+        env_req = str(env_map.get("FW_REQUIRE_EMAIL_OTP", "")).strip().lower() in ("1", "true", "yes")
+        req_activation = bool(int(row["require_email_activation"])) if row else env_req
+        return {
+            "smtp_host": host,
+            "smtp_port": port,
+            "smtp_user": user,
+            "has_smtp_password": bool(password),
+            "smtp_password": password,
+            "smtp_from_email": from_email,
+            "require_email_activation": req_activation,
+            "is_configured": bool(host and user and password),
+        }
+
+    def save_smtp_config(
+        self,
+        smtp_host: str,
+        smtp_port: int,
+        smtp_user: str,
+        smtp_password: str = "",
+        smtp_from_email: str = "",
+        require_email_activation: bool = True,
+    ) -> dict[str, Any]:
+        """Persist SMTP email server configuration and activation requirement in SQLite."""
+        host = smtp_host.strip()
+        user = smtp_user.strip()
+        pw = smtp_password.strip()
+        from_addr = smtp_from_email.strip() or user
+        port = max(1, int(smtp_port or 587))
+        now = _utc_iso()
+        with self._connect() as conn:
+            existing = conn.execute("SELECT * FROM smtp_settings WHERE id = 1").fetchone()
+            if existing and not pw:
+                pw = str(existing["smtp_password"] or "")
+            conn.execute(
+                """
+                INSERT INTO smtp_settings (
+                    id, smtp_host, smtp_port, smtp_user, smtp_password, smtp_from_email,
+                    require_email_activation, updated_at
+                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    smtp_host = excluded.smtp_host,
+                    smtp_port = excluded.smtp_port,
+                    smtp_user = excluded.smtp_user,
+                    smtp_password = excluded.smtp_password,
+                    smtp_from_email = excluded.smtp_from_email,
+                    require_email_activation = excluded.require_email_activation,
+                    updated_at = excluded.updated_at
+                """,
+                (host, port, user, pw, from_addr, 1 if require_email_activation else 0, now),
+            )
+        return self.get_smtp_config()
+
     def count_users(self) -> int:
         """Return total number of registered accounts in SQLite."""
         with self._connect() as conn:
@@ -204,6 +289,7 @@ class AccountDatabase:
         email: str,
         password: str,
         ip_address: str = "",
+        require_activation: bool = False,
     ) -> dict[str, Any]:
         """Register a new user account with email and PBKDF2-HMAC-SHA256 hashed password."""
         norm_email = email.strip().lower()
@@ -236,14 +322,15 @@ class AccountDatabase:
             else:
                 existing_count = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
                 initial_role = "admin" if existing_count == 0 else "basic"
+                is_active_val = 0 if (require_activation and existing_count > 0) else 1
                 cur = conn.execute(
                     """
                     INSERT INTO users (
-                        email, password_hash, password_salt, auth_provider, role,
+                        email, password_hash, password_salt, auth_provider, role, is_active,
                         created_at, updated_at, last_login_at
-                    ) VALUES (?, ?, ?, 'email', ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, 'email', ?, ?, ?, ?, ?)
                     """,
-                    (norm_email, pw_hash, salt_hex, initial_role, now, now, now),
+                    (norm_email, pw_hash, salt_hex, initial_role, is_active_val, now, now, now),
                 )
                 user_id = int(cur.lastrowid)
 
@@ -264,6 +351,16 @@ class AccountDatabase:
         if not user:
             self.log_event("login_failed", email=norm_email, ip_address=ip_address, detail="Account not found")
             raise ValueError("No account found for this email. Please create an account first.")
+
+        if int(user.get("is_active", 1)) == 0:
+            self.log_event(
+                "login_blocked_unactivated",
+                email=norm_email,
+                user_id=int(user["id"]),
+                ip_address=ip_address,
+                detail="Account pending OTP activation",
+            )
+            raise ValueError("Account not activated yet. Please verify the 6-digit OTP sent to your email.")
 
         user_id = int(user["id"])
         locked_until = str(user.get("locked_until") or "")
@@ -620,7 +717,7 @@ class AccountDatabase:
             rows = conn.execute(
                 """
                 SELECT
-                    u.id, u.email, u.auth_provider, u.role, u.google_email, u.google_name,
+                    u.id, u.email, u.auth_provider, u.role, u.is_active, u.google_email, u.google_name,
                     u.failed_login_attempts, u.locked_until, u.created_at, u.last_login_at,
                     (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at >= ?) AS active_sessions
                 FROM users u
@@ -631,6 +728,7 @@ class AccountDatabase:
         return [
             {
                 **dict(r),
+                "is_active": bool(int(r["is_active"]) if r["is_active"] is not None else 1),
                 "role": str(r["role"] or ("admin" if int(r["id"]) == 1 else "basic")),
                 "role_label": VALID_ROLES.get(
                     str(r["role"] or ("admin" if int(r["id"]) == 1 else "basic")),
@@ -639,6 +737,102 @@ class AccountDatabase:
             }
             for r in rows
         ]
+
+    def generate_activation_otp(self, user_id: int, ttl_minutes: int = 15) -> str:
+        """Generate a 6-digit OTP, store its SHA-256 hash and expiry on the user, and return the plain OTP."""
+        otp = f"{secrets.randbelow(1_000_000):06d}"
+        otp_hash = hashlib.sha256(otp.encode("utf-8")).hexdigest()
+        expires_at = _utc_iso(_utc_now() + timedelta(minutes=ttl_minutes))
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET activation_otp_hash = ?, activation_otp_expires_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (otp_hash, expires_at, _utc_iso(), user_id),
+            )
+        return otp
+
+    def verify_activation_otp(self, email: str, otp: str, ip_address: str = "") -> dict[str, Any]:
+        """Verify 6-digit activation OTP, mark account active, and clear OTP hash."""
+        norm_email = email.strip().lower()
+        clean_otp = otp.strip()
+        user = self.get_user_by_email(norm_email)
+        if not user:
+            raise ValueError("Account not found.")
+        if int(user.get("is_active", 1)) == 1:
+            return user
+
+        saved_hash = str(user.get("activation_otp_hash") or "")
+        exp_str = str(user.get("activation_otp_expires_at") or "")
+        if not saved_hash or not exp_str:
+            raise ValueError("No activation OTP found. Please click Resend OTP.")
+        if datetime.fromisoformat(exp_str) < _utc_now():
+            raise ValueError("Activation OTP has expired. Please click Resend OTP.")
+
+        cand_hash = hashlib.sha256(clean_otp.encode("utf-8")).hexdigest()
+        if not secrets.compare_digest(cand_hash.encode("utf-8"), saved_hash.encode("utf-8")):
+            self.log_event(
+                "otp_verify_failed",
+                email=norm_email,
+                user_id=int(user["id"]),
+                ip_address=ip_address,
+                detail="Invalid activation OTP",
+            )
+            raise ValueError("Invalid 6-digit OTP code.")
+
+        now = _utc_iso()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET is_active = 1, activation_otp_hash = '', activation_otp_expires_at = '',
+                    last_login_at = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (now, now, int(user["id"])),
+            )
+        self.log_event(
+            "account_activated",
+            email=norm_email,
+            user_id=int(user["id"]),
+            ip_address=ip_address,
+            detail="Activated via email OTP",
+        )
+        updated = self.get_user_by_id(int(user["id"]))
+        assert updated is not None
+        return updated
+
+    def activate_user_by_admin(
+        self,
+        user_id: int,
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Manually activate a pending user account (Admin action)."""
+        user = self.get_user_by_id(user_id)
+        if not user:
+            raise ValueError("User account not found.")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE users
+                SET is_active = 1, activation_otp_hash = '', activation_otp_expires_at = '', updated_at = ?
+                WHERE id = ?
+                """,
+                (_utc_iso(), user_id),
+            )
+        self.log_event(
+            "admin_user_activated",
+            email=user["email"],
+            user_id=user_id,
+            ip_address=ip_address,
+            detail=f"Manually activated by {actor_email or 'admin'}",
+        )
+        updated = self.get_user_by_id(user_id)
+        assert updated is not None
+        return updated
 
     def set_user_role(
         self,
@@ -750,6 +944,47 @@ def verify_google_id_token(id_token: str, expected_client_id: str = "") -> dict[
         "name": str(data.get("name") or email.split("@")[0]),
         "picture": str(data.get("picture") or ""),
     }
+
+
+def send_activation_otp_email(
+    smtp_cfg: dict[str, Any],
+    to_email: str,
+    otp_code: str,
+    app_name: str = "Forest Wheel Plate Studio",
+) -> None:
+    """Send a 6-digit account activation OTP email via SMTP (STARTTLS or SSL)."""
+    host = str(smtp_cfg.get("smtp_host") or "").strip()
+    port = int(smtp_cfg.get("smtp_port") or 587)
+    user = str(smtp_cfg.get("smtp_user") or "").strip()
+    password = str(smtp_cfg.get("smtp_password") or "").strip()
+    from_addr = str(smtp_cfg.get("smtp_from_email") or user).strip()
+
+    if not host or not user or not password:
+        raise ValueError("SMTP email server is not configured. Ask Admin to configure SMTP in /admin -> Settings.")
+
+    msg = EmailMessage()
+    msg["Subject"] = f"[{app_name}] Your Account Activation OTP: {otp_code}"
+    msg["From"] = from_addr
+    msg["To"] = to_email
+    msg.set_content(
+        f"Welcome to {app_name}!\n\n"
+        f"Your 6-digit account activation code is:\n\n"
+        f"    {otp_code}\n\n"
+        f"This code expires in 15 minutes.\n"
+        f"If you did not request this account, you can ignore this email.\n"
+    )
+
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=15) as server:
+            server.login(user, password)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(user, password)
+            server.send_message(msg)
 
 
 def exchange_google_oauth_code(

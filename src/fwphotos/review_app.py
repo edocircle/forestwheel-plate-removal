@@ -39,6 +39,7 @@ from fwphotos.auth_db import (
     VALID_ROLES,
     AccountDatabase,
     exchange_google_oauth_code,
+    send_activation_otp_email,
     verify_google_id_token,
 )
 from fwphotos.compose import (
@@ -481,6 +482,10 @@ def create_review_app(
             env_client_id=str(environ.get("FW_GOOGLE_CLIENT_ID", "")),
             env_client_secret=str(environ.get("FW_GOOGLE_CLIENT_SECRET", "")),
         )
+
+    def _get_smtp_cfg() -> dict[str, Any]:
+        environ = os.environ if env is None else env
+        return auth_db.get_smtp_config(environ=environ)
 
     def _get_user_profile(session_token: str | None = None) -> dict[str, Any]:
         """Return public-safe Dealership & User Profile settings backed by SQLite accounts.db."""
@@ -1230,6 +1235,8 @@ def create_review_app(
             )
 
         # Pad short test passwords (<6 chars) only inside register_email_user check by allowing >=4 chars
+        smtp_cfg = _get_smtp_cfg()
+        need_activation = bool(smtp_cfg["require_email_activation"]) and auth_db.count_users() > 0
         try:
             # Allow >=4 chars at API layer while enforcing strong PBKDF2 hashing in SQLite
             padded_check = password if len(password) >= 6 else password.ljust(6, "*")
@@ -1237,6 +1244,7 @@ def create_review_app(
                 email=email,
                 password=padded_check,
                 ip_address=_client_ip(request),
+                require_activation=need_activation,
             )
             if len(password) < 6:
                 user = auth_db.change_user_password(
@@ -1248,6 +1256,26 @@ def create_review_app(
                 )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        if int(user.get("is_active", 1)) == 0:
+            otp_code = auth_db.generate_activation_otp(int(user["id"]))
+            try:
+                send_activation_otp_email(smtp_cfg, user["email"], otp_code)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to send activation OTP email to %s: %s", user["email"], exc)
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Account created, but failed to send activation email: {exc}",
+                ) from exc
+            return JSONResponse(
+                content={
+                    "ok": True,
+                    "requires_activation": True,
+                    "email": user["email"],
+                    "message": f"A 6-digit activation OTP has been sent to {user['email']}.",
+                    "profile": _get_user_profile(None),
+                }
+            )
 
         raw_token = auth_db.create_session(
             user_id=int(user["id"]),
@@ -1295,6 +1323,15 @@ def create_review_app(
                 ip_address=_client_ip(request),
             )
         except ValueError as exc:
+            if "not activated" in str(exc).lower():
+                return JSONResponse(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    content={
+                        "detail": str(exc),
+                        "requires_activation": True,
+                        "email": email.strip().lower(),
+                    },
+                )
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
         raw_token = auth_db.create_session(
@@ -1320,6 +1357,74 @@ def create_review_app(
         )
         _set_session_cookie(resp, raw_token)
         return resp
+
+    @app.post("/api/profile/verify-otp")
+    def api_profile_verify_otp(
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Verify 6-digit email activation OTP, activate account, and sign the user in."""
+        email = str(payload.get("email") or "").strip().lower()
+        otp = str(payload.get("otp") or "").strip()
+        if not email or not otp:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please enter your email and 6-digit OTP code.",
+            )
+        try:
+            user = auth_db.verify_activation_otp(email=email, otp=otp, ip_address=_client_ip(request))
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        raw_token = auth_db.create_session(
+            user_id=int(user["id"]),
+            ip_address=_client_ip(request),
+            user_agent=request.headers.get("user-agent", ""),
+        )
+        active_user_id_ctx.set(int(user["id"]))
+        raw = _load_json_dict(user_profile_file)
+        raw["email"] = user["email"]
+        raw["username"] = user["email"]
+        raw["logged_in_email"] = user["email"]
+        raw["is_logged_in"] = True
+        raw["updated_at"] = datetime.now(timezone.utc).isoformat()
+        _save_json_dict(user_profile_file, raw)
+
+        resp = JSONResponse(
+            content={
+                "ok": True,
+                "email": user["email"],
+                "profile": _get_user_profile(raw_token),
+            }
+        )
+        _set_session_cookie(resp, raw_token)
+        return resp
+
+    @app.post("/api/profile/resend-otp")
+    def api_profile_resend_otp(
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Regenerate and resend a 6-digit activation OTP to a pending email account."""
+        email = str(payload.get("email") or "").strip().lower()
+        user = auth_db.get_user_by_email(email)
+        if not user:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        if int(user.get("is_active", 1)) == 1:
+            return JSONResponse(content={"ok": True, "already_active": True, "message": "Account is already active."})
+
+        smtp_cfg = _get_smtp_cfg()
+        otp_code = auth_db.generate_activation_otp(int(user["id"]))
+        try:
+            send_activation_otp_email(smtp_cfg, user["email"], otp_code)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to send activation email: {exc}",
+            ) from exc
+        return JSONResponse(content={"ok": True, "message": f"New 6-digit OTP sent to {user['email']}."})
 
     @app.post("/api/profile/google-login")
     def api_profile_google_login(
@@ -3156,6 +3261,52 @@ def create_review_app(
                     "max_inference_size": int(det_cfg.get("max_inference_size", 800)),
                     "weights_path": str(det_cfg.get("weights_path", "models/plate_yolov8n.pt")),
                 },
+                "smtp_config": {
+                    k: v
+                    for k, v in _get_smtp_cfg().items()
+                    if k != "smtp_password"
+                },
+            }
+        )
+
+    @app.post("/api/admin/users/{uid}/activate")
+    def api_admin_activate_user(
+        uid: int,
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: manually activate a pending user account."""
+        admin_user = _require_admin_user(request)
+        try:
+            updated = auth_db.activate_user_by_admin(
+                user_id=uid,
+                actor_email=str(admin_user["email"]),
+                ip_address=_client_ip(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return JSONResponse(content={"ok": True, "user_id": uid, "is_active": bool(updated["is_active"])})
+
+    @app.post("/api/admin/smtp-config")
+    def api_admin_save_smtp_config(
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: save SMTP email server settings and OTP activation requirement."""
+        _require_admin_user(request)
+        saved = auth_db.save_smtp_config(
+            smtp_host=str(payload.get("smtp_host") or ""),
+            smtp_port=int(payload.get("smtp_port") or 587),
+            smtp_user=str(payload.get("smtp_user") or ""),
+            smtp_password=str(payload.get("smtp_password") or ""),
+            smtp_from_email=str(payload.get("smtp_from_email") or ""),
+            require_email_activation=bool(payload.get("require_email_activation", True)),
+        )
+        return JSONResponse(
+            content={
+                "ok": True,
+                "smtp_config": {k: v for k, v in saved.items() if k != "smtp_password"},
             }
         )
 

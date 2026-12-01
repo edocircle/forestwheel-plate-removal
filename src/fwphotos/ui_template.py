@@ -253,6 +253,38 @@ tailwind.config = {
       </button>
     </p>
   </div>
+
+  <!-- 6-Digit Email OTP Activation Card (Shown after signup or login of pending account) -->
+  <div id="auth-otp-view" class="hidden apple-card-white rounded-[28px] p-7 sm:p-9 space-y-5 border border-outline-variant/30">
+    <div class="text-center space-y-2">
+      <div class="w-14 h-14 rounded-2xl bg-primary-fixed text-primary mx-auto flex items-center justify-center shadow-sm">
+        <span class="material-symbols-outlined text-3xl">mark_email_read</span>
+      </div>
+      <h2 class="text-xl font-bold tracking-tight text-on-surface">Activate Your Account</h2>
+      <p class="text-xs text-on-surface-variant">
+        We sent a 6-digit activation OTP to <strong id="otp-target-email" class="text-on-surface">you@company.com</strong>.
+      </p>
+    </div>
+
+    <div>
+      <label class="block text-xs font-semibold text-on-surface-variant uppercase tracking-wider mb-1.5 text-center">6-Digit OTP Code</label>
+      <input id="auth-otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="123456"
+             onkeydown="if(event.key==='Enter') submitOtpVerification();"
+             class="w-full px-4 py-3 rounded-2xl bg-surface border border-outline-variant/40 text-center text-2xl font-bold tracking-[0.4em] text-on-surface focus:outline-none focus:border-primary"/>
+    </div>
+
+    <p id="auth-otp-feedback" class="text-xs font-semibold text-center hidden"></p>
+
+    <button type="button" onclick="submitOtpVerification()"
+            class="w-full py-3 rounded-2xl bg-gradient-to-b from-primary-container to-primary hover:opacity-95 text-white font-semibold text-sm shadow-md transition-all">
+      Verify &amp; Activate Account
+    </button>
+
+    <div class="flex items-center justify-between text-xs pt-1">
+      <button type="button" onclick="resendActivationOtp()" class="font-semibold text-primary hover:underline">Resend OTP</button>
+      <button type="button" onclick="hideOtpVerificationView()" class="font-semibold text-on-surface-variant hover:text-on-surface">Back to Sign In</button>
+    </div>
+  </div>
 </div>
 
 <!-- ========================================================================= -->
@@ -3290,6 +3322,13 @@ tailwind.config = {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        if (data.requires_activation) {
+          document.getElementById('auth-password-input').value = '';
+          const confEl = document.getElementById('auth-confirm-input');
+          if (confEl) confEl.value = '';
+          showOtpVerificationView(data.email || email, data.message || 'Check your email for the 6-digit OTP.');
+          return;
+        }
         document.getElementById('auth-password-input').value = '';
         const confEl = document.getElementById('auth-confirm-input');
         if (confEl) confEl.value = '';
@@ -3299,10 +3338,88 @@ tailwind.config = {
         refreshBrandLogoImages();
         switchTab(activeTab);
       } else {
+        if (data.requires_activation) {
+          showOtpVerificationView(data.email || email, data.detail || 'Please enter your 6-digit activation OTP.');
+          return;
+        }
         showProfileFeedback('profile-auth-feedback', data.detail || 'Authentication failed.', true);
       }
     } catch (err) {
       showProfileFeedback('profile-auth-feedback', 'Network error while signing in.', true);
+    }
+  }
+
+  let pendingOtpEmail = '';
+
+  function showOtpVerificationView(email, msg) {
+    pendingOtpEmail = email || '';
+    const authCard = document.querySelector('#profile-auth-view > div:first-child');
+    const otpCard = document.getElementById('auth-otp-view');
+    if (authCard) authCard.classList.add('hidden');
+    if (otpCard) otpCard.classList.remove('hidden');
+    const emailEl = document.getElementById('otp-target-email');
+    if (emailEl) emailEl.textContent = pendingOtpEmail;
+    const otpInp = document.getElementById('auth-otp-input');
+    if (otpInp) {
+      otpInp.value = '';
+      setTimeout(() => otpInp.focus(), 50);
+    }
+    if (msg) showProfileFeedback('auth-otp-feedback', msg, false);
+  }
+
+  function hideOtpVerificationView() {
+    const authCard = document.querySelector('#profile-auth-view > div:first-child');
+    const otpCard = document.getElementById('auth-otp-view');
+    if (otpCard) otpCard.classList.add('hidden');
+    if (authCard) authCard.classList.remove('hidden');
+  }
+
+  async function submitOtpVerification() {
+    const otp = (document.getElementById('auth-otp-input')?.value || '').trim();
+    if (!otp || otp.length < 6) {
+      showProfileFeedback('auth-otp-feedback', 'Please enter the 6-digit OTP code.', true);
+      return;
+    }
+    try {
+      const res = await fetch('/api/profile/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ email: pendingOtpEmail, otp })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        hideOtpVerificationView();
+        studioCarId = null;
+        studioFilename = null;
+        await fetchState();
+        refreshBrandLogoImages();
+        switchTab(activeTab);
+      } else {
+        showProfileFeedback('auth-otp-feedback', data.detail || 'Invalid OTP code.', true);
+      }
+    } catch (err) {
+      showProfileFeedback('auth-otp-feedback', 'Network error verifying OTP.', true);
+    }
+  }
+
+  async function resendActivationOtp() {
+    if (!pendingOtpEmail) return;
+    try {
+      const res = await fetch('/api/profile/resend-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ email: pendingOtpEmail })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showProfileFeedback('auth-otp-feedback', data.message || 'New OTP sent!', false);
+      } else {
+        showProfileFeedback('auth-otp-feedback', data.detail || 'Could not resend OTP.', true);
+      }
+    } catch (err) {
+      showProfileFeedback('auth-otp-feedback', 'Network error resending OTP.', true);
     }
   }
 
