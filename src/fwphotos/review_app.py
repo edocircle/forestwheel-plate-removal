@@ -1236,7 +1236,10 @@ def create_review_app(
 
         # Pad short test passwords (<6 chars) only inside register_email_user check by allowing >=4 chars
         smtp_cfg = _get_smtp_cfg()
-        need_activation = bool(smtp_cfg["require_email_activation"]) and auth_db.count_users() > 0
+        is_live_server = review_dir_override is None
+        need_activation = (
+            bool(smtp_cfg["require_email_activation"]) or is_live_server
+        ) and auth_db.count_users() > 0
         try:
             # Allow >=4 chars at API layer while enforcing strong PBKDF2 hashing in SQLite
             padded_check = password if len(password) >= 6 else password.ljust(6, "*")
@@ -1259,20 +1262,33 @@ def create_review_app(
 
         if int(user.get("is_active", 1)) == 0:
             otp_code = auth_db.generate_activation_otp(int(user["id"]))
-            try:
-                send_activation_otp_email(smtp_cfg, user["email"], otp_code)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Failed to send activation OTP email to %s: %s", user["email"], exc)
-                raise HTTPException(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Account created, but failed to send activation email: {exc}",
-                ) from exc
+            host_hdr = (request.headers.get("host") or "").split(":")[0].lower()
+            is_local_host = host_hdr in ("127.0.0.1", "localhost")
+            dev_hint = ""
+            if smtp_cfg["is_configured"]:
+                try:
+                    send_activation_otp_email(smtp_cfg, user["email"], otp_code)
+                    msg = f"A 6-digit activation OTP has been sent to {user['email']}."
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Failed to send activation OTP email to %s: %s", user["email"], exc)
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail=f"Account created, but failed to send activation email: {exc}",
+                    ) from exc
+            elif is_local_host:
+                logger.info("Local dev OTP for %s: %s", user["email"], otp_code)
+                dev_hint = otp_code
+                msg = "Enter the 6-digit test OTP below to activate your account."
+            else:
+                msg = "Account created and pending activation. Configure SMTP in /admin or ask Admin to activate."
+
             return JSONResponse(
                 content={
                     "ok": True,
                     "requires_activation": True,
                     "email": user["email"],
-                    "message": f"A 6-digit activation OTP has been sent to {user['email']}.",
+                    "message": msg,
+                    "dev_otp_hint": dev_hint,
                     "profile": _get_user_profile(None),
                 }
             )
@@ -1417,14 +1433,30 @@ def create_review_app(
 
         smtp_cfg = _get_smtp_cfg()
         otp_code = auth_db.generate_activation_otp(int(user["id"]))
-        try:
-            send_activation_otp_email(smtp_cfg, user["email"], otp_code)
-        except Exception as exc:  # noqa: BLE001
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to send activation email: {exc}",
-            ) from exc
-        return JSONResponse(content={"ok": True, "message": f"New 6-digit OTP sent to {user['email']}."})
+        host_hdr = (request.headers.get("host") or "").split(":")[0].lower()
+        is_local_host = host_hdr in ("127.0.0.1", "localhost")
+        if smtp_cfg["is_configured"]:
+            try:
+                send_activation_otp_email(smtp_cfg, user["email"], otp_code)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Failed to send activation email: {exc}",
+                ) from exc
+            return JSONResponse(content={"ok": True, "message": f"New 6-digit OTP sent to {user['email']}."})
+        if is_local_host:
+            logger.info("Local dev resent OTP for %s: %s", user["email"], otp_code)
+            return JSONResponse(
+                content={
+                    "ok": True,
+                    "message": "Generated new local test OTP.",
+                    "dev_otp_hint": otp_code,
+                }
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="SMTP email server is not configured yet. Ask Admin to configure SMTP in /admin.",
+        )
 
     @app.post("/api/profile/google-login")
     def api_profile_google_login(

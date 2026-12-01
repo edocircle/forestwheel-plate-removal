@@ -253,17 +253,32 @@ tailwind.config = {
       </button>
     </p>
   </div>
+</div>
 
-  <!-- 6-Digit Email OTP Activation Card (Shown after signup or login of pending account) -->
-  <div id="auth-otp-view" class="hidden apple-card-white rounded-[28px] p-7 sm:p-9 space-y-5 border border-outline-variant/30">
+<!-- ========================================================================= -->
+<!-- 6-DIGIT EMAIL OTP ACTIVATION POP-UP MODAL                                 -->
+<!-- ========================================================================= -->
+<div id="auth-otp-modal" class="fixed inset-0 z-50 hidden bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+  <div class="bg-white rounded-[28px] max-w-md w-full p-7 sm:p-8 space-y-5 shadow-apple-float border border-outline-variant/30 relative">
+    <button type="button" onclick="hideOtpVerificationView()"
+            class="absolute top-5 right-5 w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface"
+            title="Close">
+      <span class="material-symbols-outlined text-[18px]">close</span>
+    </button>
+
     <div class="text-center space-y-2">
       <div class="w-14 h-14 rounded-2xl bg-primary-fixed text-primary mx-auto flex items-center justify-center shadow-sm">
         <span class="material-symbols-outlined text-3xl">mark_email_read</span>
       </div>
       <h2 class="text-xl font-bold tracking-tight text-on-surface">Activate Your Account</h2>
       <p class="text-xs text-on-surface-variant">
-        We sent a 6-digit activation OTP to <strong id="otp-target-email" class="text-on-surface">you@company.com</strong>.
+        Enter the 6-digit activation OTP sent to <strong id="otp-target-email" class="text-on-surface">you@company.com</strong> to start using Forest Wheel Plate Studio.
       </p>
+    </div>
+
+    <div id="otp-dev-hint-box" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 text-center">
+      <span>Local Dev Mode (SMTP not configured): Your test OTP is </span>
+      <strong id="otp-dev-hint-code" class="font-mono text-sm tracking-widest">000000</strong>
     </div>
 
     <div>
@@ -282,7 +297,7 @@ tailwind.config = {
 
     <div class="flex items-center justify-between text-xs pt-1">
       <button type="button" onclick="resendActivationOtp()" class="font-semibold text-primary hover:underline">Resend OTP</button>
-      <button type="button" onclick="hideOtpVerificationView()" class="font-semibold text-on-surface-variant hover:text-on-surface">Back to Sign In</button>
+      <button type="button" onclick="hideOtpVerificationView()" class="font-semibold text-on-surface-variant hover:text-on-surface">Cancel</button>
     </div>
   </div>
 </div>
@@ -3326,7 +3341,11 @@ tailwind.config = {
           document.getElementById('auth-password-input').value = '';
           const confEl = document.getElementById('auth-confirm-input');
           if (confEl) confEl.value = '';
-          showOtpVerificationView(data.email || email, data.message || 'Check your email for the 6-digit OTP.');
+          showOtpVerificationView(
+            data.email || email,
+            data.message || 'Check your email for the 6-digit OTP.',
+            data.dev_otp_hint || ''
+          );
           return;
         }
         document.getElementById('auth-password-input').value = '';
@@ -3351,14 +3370,24 @@ tailwind.config = {
 
   let pendingOtpEmail = '';
 
-  function showOtpVerificationView(email, msg) {
+  function showOtpVerificationView(email, msg, devHint = '') {
     pendingOtpEmail = email || '';
-    const authCard = document.querySelector('#profile-auth-view > div:first-child');
-    const otpCard = document.getElementById('auth-otp-view');
-    if (authCard) authCard.classList.add('hidden');
-    if (otpCard) otpCard.classList.remove('hidden');
+    const modal = document.getElementById('auth-otp-modal');
+    if (modal) modal.classList.remove('hidden');
     const emailEl = document.getElementById('otp-target-email');
     if (emailEl) emailEl.textContent = pendingOtpEmail;
+
+    const hintBox = document.getElementById('otp-dev-hint-box');
+    const hintCode = document.getElementById('otp-dev-hint-code');
+    if (hintBox && hintCode) {
+      if (devHint) {
+        hintCode.textContent = devHint;
+        hintBox.classList.remove('hidden');
+      } else {
+        hintBox.classList.add('hidden');
+      }
+    }
+
     const otpInp = document.getElementById('auth-otp-input');
     if (otpInp) {
       otpInp.value = '';
@@ -3368,10 +3397,8 @@ tailwind.config = {
   }
 
   function hideOtpVerificationView() {
-    const authCard = document.querySelector('#profile-auth-view > div:first-child');
-    const otpCard = document.getElementById('auth-otp-view');
-    if (otpCard) otpCard.classList.add('hidden');
-    if (authCard) authCard.classList.remove('hidden');
+    const modal = document.getElementById('auth-otp-modal');
+    if (modal) modal.classList.add('hidden');
   }
 
   async function submitOtpVerification() {
@@ -3415,6 +3442,14 @@ tailwind.config = {
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         showProfileFeedback('auth-otp-feedback', data.message || 'New OTP sent!', false);
+        if (data.dev_otp_hint) {
+          const hintBox = document.getElementById('otp-dev-hint-box');
+          const hintCode = document.getElementById('otp-dev-hint-code');
+          if (hintBox && hintCode) {
+            hintCode.textContent = data.dev_otp_hint;
+            hintBox.classList.remove('hidden');
+          }
+        }
       } else {
         showProfileFeedback('auth-otp-feedback', data.detail || 'Could not resend OTP.', true);
       }
