@@ -722,15 +722,20 @@ def create_review_app(
         sample_fname = "01_front_sedan.jpg"
         out_img = output_dir / sample_cid / sample_fname
         inbox_img = inbox_dir / sample_cid / sample_fname
+        src_sample = Path(paths_cfg.get("input_dir", "data/test_photos")) / sample_fname
+        overlay_path = Path(paths_cfg.get("plate_overlay_asset", "assets/plate_overlay.png"))
         if photo_storage.is_s3:
             if photo_storage.exists(_s3_key("output", sample_cid, sample_fname)) and photo_storage.exists(
                 _s3_key("inbox", sample_cid, sample_fname)
             ):
                 return
         elif out_img.exists() and inbox_img.exists():
-            return
+            out_mtime = out_img.stat().st_mtime
+            src_newer = src_sample.exists() and src_sample.stat().st_mtime > out_mtime
+            overlay_newer = overlay_path.exists() and overlay_path.stat().st_mtime > out_mtime
+            if not src_newer and not overlay_newer:
+                return
 
-        src_sample = Path(paths_cfg.get("input_dir", "data/test_photos")) / sample_fname
         if src_sample.exists():
             bgr = load_image_bgr(src_sample)
         else:
