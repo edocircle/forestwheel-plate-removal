@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from pathlib import Path
 from typing import Any
 
@@ -966,6 +967,9 @@ def send_activation_otp_email(
     msg["Subject"] = f"[{app_name}] Your Account Activation OTP: {otp_code}"
     msg["From"] = from_addr
     msg["To"] = to_email
+    msg["Date"] = formatdate(localtime=True)
+    domain_part = from_addr.split("@")[-1] if "@" in from_addr else "forestwheel.com"
+    msg["Message-ID"] = make_msgid(domain=domain_part)
     msg.set_content(
         f"Welcome to {app_name}!\n\n"
         f"Your 6-digit account activation code is:\n\n"
