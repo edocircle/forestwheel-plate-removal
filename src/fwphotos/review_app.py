@@ -3342,6 +3342,34 @@ def create_review_app(
             }
         )
 
+    @app.post("/api/admin/smtp-test")
+    def api_admin_test_smtp(
+        request: Request,
+        payload: dict[str, Any] = Body(default={}),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: send a test email using active SMTP settings and return exact result/error."""
+        admin_user = _require_admin_user(request)
+        smtp_cfg = _get_smtp_cfg()
+        test_cfg = {
+            "smtp_host": str(payload.get("smtp_host") or smtp_cfg["smtp_host"]).strip(),
+            "smtp_port": int(payload.get("smtp_port") or smtp_cfg["smtp_port"] or 587),
+            "smtp_user": str(payload.get("smtp_user") or smtp_cfg["smtp_user"]).strip(),
+            "smtp_password": str(payload.get("smtp_password") or smtp_cfg["smtp_password"]).strip(),
+            "smtp_from_email": str(payload.get("smtp_from_email") or smtp_cfg["smtp_from_email"]).strip(),
+        }
+        to_addr = str(payload.get("to_email") or admin_user["email"]).strip()
+        try:
+            send_activation_otp_email(test_cfg, to_addr, "123456", app_name="Forest Wheel SMTP Test")
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"SMTP Test Failed: {exc}",
+            ) from exc
+        return JSONResponse(
+            content={"ok": True, "message": f"Test email sent successfully to {to_addr}!"}
+        )
+
     @app.post("/api/admin/users/{uid}/revoke-sessions")
     def api_admin_revoke_user_sessions(
         uid: int,
