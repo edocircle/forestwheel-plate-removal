@@ -3319,6 +3319,37 @@ def create_review_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return JSONResponse(content={"ok": True, "user_id": uid, "is_active": bool(updated["is_active"])})
 
+    @app.post("/api/admin/users/{uid}/resend-otp")
+    def api_admin_resend_user_otp(
+        uid: int,
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: generate and resend a fresh 6-digit activation OTP email to a pending user."""
+        admin_user = _require_admin_user(request)
+        user = auth_db.get_user_by_id(uid)
+        if not user:
+            raise HTTPException(status_code=404, detail="User account not found.")
+        smtp_cfg = _get_smtp_cfg()
+        otp_code = auth_db.generate_activation_otp(uid)
+        try:
+            send_activation_otp_email(smtp_cfg, user["email"], otp_code)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Failed to send OTP email: {exc}",
+            ) from exc
+        auth_db.log_event(
+            "admin_otp_resent",
+            email=user["email"],
+            user_id=uid,
+            ip_address=_client_ip(request),
+            detail=f"Activation OTP resent by {admin_user['email']}",
+        )
+        return JSONResponse(
+            content={"ok": True, "user_id": uid, "message": f"6-digit OTP sent to {user['email']}."}
+        )
+
     @app.post("/api/admin/smtp-config")
     def api_admin_save_smtp_config(
         request: Request,

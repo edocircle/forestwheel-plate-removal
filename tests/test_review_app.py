@@ -1097,6 +1097,19 @@ def test_email_otp_account_activation_flow(tmp_path: Path, monkeypatch) -> None:
     assert blocked_login.status_code == 403
     assert blocked_login.json()["requires_activation"] is True
 
+    # 3b. Admin can resend OTP for pending User #2 via /api/admin/users/2/resend-otp
+    client.post(
+        "/api/profile/login",
+        json={"email": "admin@forestwheel.com", "password": "admin-pass"},
+    )
+    adm_resend = client.post("/api/admin/users/2/resend-otp")
+    assert adm_resend.status_code == 200
+    assert len(sent_messages) == 2
+    match2 = re.search(r"\b(\d{6})\b", sent_messages[1])
+    assert match2 is not None
+    otp_code = match2.group(1)
+    client.post("/api/profile/logout")
+
     # 4. Wrong OTP fails with 400; valid OTP activates and signs in
     bad_otp = client.post(
         "/api/profile/verify-otp",

@@ -266,7 +266,10 @@ tailwind.config = {
     <section id="adm-sec-users" class="hidden space-y-4">
       <div class="bg-white rounded-2xl border border-border-grid overflow-hidden">
         <div class="px-5 py-4 border-b border-border-grid flex flex-wrap items-center justify-between gap-3">
-          <h2 class="text-sm font-bold">Registered Accounts &amp; Listings</h2>
+          <div class="flex items-center gap-3">
+            <h2 class="text-sm font-bold">Registered Accounts &amp; Listings</h2>
+            <span id="adm-users-feedback" class="text-xs font-semibold hidden"></span>
+          </div>
           <input id="adm-user-search" type="text" oninput="renderAdminUsers()" placeholder="Filter by email..."
                  class="px-3.5 py-1.5 rounded-xl bg-slate-50 border border-border-grid text-xs w-60 focus:outline-none focus:border-primary"/>
         </div>
@@ -627,6 +630,7 @@ tailwind.config = {
         <td class="px-4 py-3">${u.active_sessions}</td>
         <td class="px-4 py-3 text-slate-500">${(u.last_login_at || '—').slice(0, 19).replace('T', ' ')}</td>
         <td class="px-4 py-3 text-right space-x-2">
+          ${u.is_active === false ? `<button type="button" onclick="resendAdminUserOtp(${u.id})" class="text-amber-700 font-semibold hover:underline">Resend OTP</button>` : ''}
           ${u.is_active === false ? `<button type="button" onclick="activateAdminUser(${u.id})" class="text-emerald-700 font-semibold hover:underline">Activate</button>` : ''}
           <button type="button" onclick="revokeUserSessions(${u.id})" class="text-primary font-semibold hover:underline">Revoke Sessions</button>
           ${u.id !== 1 ? `<button type="button" onclick="deleteAdminUser(${u.id}, '${u.email}')" class="text-rose-600 font-semibold hover:underline">Delete</button>` : ''}
@@ -842,6 +846,26 @@ tailwind.config = {
 
   async function activateAdminUser(uid) {
     await fetch(`/api/admin/users/${uid}/activate`, { method: 'POST', credentials: 'same-origin' });
+    await loadAdminDashboard();
+  }
+
+  async function resendAdminUserOtp(uid) {
+    const fb = document.getElementById('adm-users-feedback');
+    if (fb) {
+      fb.textContent = 'Sending OTP email...';
+      fb.className = 'text-xs font-semibold text-slate-600';
+      fb.classList.remove('hidden');
+    }
+    const res = await fetch(`/api/admin/users/${uid}/resend-otp`, {
+      method: 'POST',
+      credentials: 'same-origin'
+    });
+    const data = await res.json().catch(() => ({}));
+    if (fb) {
+      fb.textContent = res.ok ? (data.message || 'OTP resent!') : (data.detail || 'Could not resend OTP.');
+      fb.className = res.ok ? 'text-xs font-semibold text-emerald-700' : 'text-xs font-semibold text-rose-600';
+      fb.classList.remove('hidden');
+    }
     await loadAdminDashboard();
   }
 
