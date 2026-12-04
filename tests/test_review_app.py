@@ -838,6 +838,11 @@ def test_session_binding_across_upload_gallery_frames_and_profile(tmp_path: Path
     assert "SLR-1111-A" not in state2_initial["cars_output"]
     assert "SLR-1111-A" not in state2_initial["cars_review"]
 
+    # Admin #1 upgrades Account 2 to Pro so it can test Pro glass_overlay frame style
+    client.post("/api/profile/login", json={"email": "user1@dealer.com", "password": "user1-pass"})
+    assert client.put("/api/admin/users/2/role", json={"role": "pro"}).status_code == 200
+    client.post("/api/profile/login", json={"email": "user2@motors.sg", "password": "user2-pass"})
+
     # Account 2 customizes its own Profile, Frames, and uploads its own car
     client.put("/api/profile", json={"dealer_name": "Motors Two Hub"})
     client.post(
@@ -990,10 +995,14 @@ def test_admin_dashboard_overview_user_management_and_authorization(tmp_path: Pa
     assert ov["summary"]["total_images"] >= 1
     assert ov["summary"]["total_storage_bytes"] > 0
 
-    # 6. Admin can grant roles (premium_l1, premium_l2, admin) and revoke back to basic
-    role_p1 = client.put("/api/admin/users/2/role", json={"role": "premium_l1"})
+    # 6. Admin can grant plan roles (standard, pro, advanced, admin) and reset usage
+    role_p1 = client.put("/api/admin/users/2/role", json={"role": "pro"})
     assert role_p1.status_code == 200
-    assert role_p1.json()["role"] == "premium_l1"
+    assert role_p1.json()["role"] == "pro"
+
+    reset_resp = client.post("/api/admin/users/2/reset-usage")
+    assert reset_resp.status_code == 200
+    assert reset_resp.json()["ok"] is True
 
     role_adm = client.put("/api/admin/users/2/role", json={"role": "admin"})
     assert role_adm.status_code == 200
@@ -1001,6 +1010,20 @@ def test_admin_dashboard_overview_user_management_and_authorization(tmp_path: Pa
     # User #2 now has Admin access
     client.post("/api/profile/login", json={"email": "staff@forestwheel.com", "password": "staff-pass"})
     assert client.get("/api/admin/overview").status_code == 200
+    plan_adm = client.get("/api/plan")
+    assert plan_adm.status_code == 200
+    assert plan_adm.json()["plan"]["is_admin"] is True
+
+    # Downgrade user #2 to free and verify Free tier gates (ZIP export & frames blocked)
+    client.post("/api/profile/login", json={"email": "admin@forestwheel.com", "password": "admin-pass"})
+    assert client.put("/api/admin/users/2/role", json={"role": "free"}).status_code == 200
+    client.post("/api/profile/login", json={"email": "staff@forestwheel.com", "password": "staff-pass"})
+    plan_free = client.get("/api/plan").json()["plan"]
+    assert plan_free["tier"] == "free"
+    assert plan_free["plates_per_month"] == 1
+    assert plan_free["batch_zip"] is False
+    assert client.get("/api/export/ANYCAR").status_code == 403
+    assert client.post("/api/frame-config", json={"template_style": "glass_overlay"}).status_code == 403
 
     # Sign back in as Admin #1, verify vehicle thumbnail + hide/show + bulk delete
     client.post("/api/profile/login", json={"email": "admin@forestwheel.com", "password": "admin-pass"})

@@ -145,6 +145,10 @@ tailwind.config = {
         <span class="material-symbols-outlined text-[18px]">account_circle</span>
         <span>Profile</span>
       </button>
+      <button id="nav-desk-pricing" onclick="switchTab('pricing')" class="px-5 py-1.5 rounded-full text-sm font-medium text-on-surface-variant hover:text-on-surface transition-all flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-[18px]">workspace_premium</span>
+        <span>Pricing</span>
+      </button>
     </nav>
 
     <!-- Right Quick Actions -->
@@ -1137,6 +1141,210 @@ tailwind.config = {
       </div>
     </div>
   </div>
+  </section>
+
+  <!-- ======================================================================= -->
+  <!-- SCREEN 5: MONETIZATION & PRICING                                        -->
+  <!-- ======================================================================= -->
+  <section id="screen-pricing" class="hidden space-y-8">
+    <!-- Hero Header + Current Plan Pill + Billing Toggle -->
+    <div class="text-center max-w-3xl mx-auto space-y-4">
+      <div id="pricing-current-banner" class="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-full bg-primary-fixed text-primary text-xs font-semibold">
+        <span class="material-symbols-outlined text-[16px]">workspace_premium</span>
+        <span id="pricing-current-summary">Current Plan: Free • 0 / 1 plates used this month</span>
+      </div>
+      <h1 class="text-2xl sm:text-4xl font-extrabold text-on-surface tracking-tight">Plans built for every showroom volume</h1>
+      <p class="text-sm sm:text-base text-on-surface-variant">Mask license plates automatically, unlock clean dealership frames, and export batch-ready car photos in seconds.</p>
+
+      <!-- Monthly / Annual Toggle -->
+      <div class="inline-flex items-center bg-surface-container p-1 rounded-full border border-outline-variant/30 mt-2">
+        <button type="button" id="billing-btn-monthly" onclick="setBillingCycle('monthly')" class="px-5 py-1.5 rounded-full text-xs font-bold bg-white text-primary shadow-sm transition-all">Monthly</button>
+        <button type="button" id="billing-btn-annual" onclick="setBillingCycle('annual')" class="px-5 py-1.5 rounded-full text-xs font-semibold text-on-surface-variant hover:text-on-surface transition-all flex items-center gap-1.5">
+          <span>Annual</span>
+          <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">2 Months Free</span>
+        </button>
+      </div>
+      <p class="text-[11px] text-on-surface-variant">Prices shown in SGD with approximate USD equivalents. Switch to Annual to get 2 months free.</p>
+    </div>
+
+    <!-- 4-Card Tier Grid -->
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 items-stretch">
+      <!-- Free -->
+      <div data-plan-card="free" class="apple-card-white rounded-[28px] p-6 flex flex-col justify-between border border-outline-variant/30 relative">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <h3 class="text-lg font-extrabold text-on-surface">Free</h3>
+            <span data-plan-badge="free" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">Current Plan</span>
+          </div>
+          <p class="text-xs text-on-surface-variant mb-4">Window shoppers / Private sellers</p>
+          <div class="flex items-baseline gap-1.5 mb-1">
+            <span class="text-3xl font-extrabold text-on-surface" data-price-sgd="free">$0</span>
+            <span class="text-xs font-semibold text-on-surface-variant" data-price-unit="free">/ mo</span>
+          </div>
+          <p class="text-[11px] text-on-surface-variant mb-5">No credit card required</p>
+          <ul class="space-y-2.5 text-xs text-on-surface">
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong>1</strong> plate number / month</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong>3</strong> photos per plate</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Basic plate cover / blur only (No frames)</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-sky-600 shrink-0">water_drop</span><span>Subtle &ldquo;Edited with Forest Wheel&rdquo; corner watermark (optional)</span></li>
+          </ul>
+        </div>
+        <button type="button" data-plan-btn="free" onclick="requestPlanChange('free', 'Free')" class="mt-6 w-full py-2.5 rounded-full bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-bold transition-colors">Start Free</button>
+      </div>
+
+      <!-- Standard -->
+      <div data-plan-card="standard" class="apple-card-white rounded-[28px] p-6 flex flex-col justify-between border border-outline-variant/30 relative">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <h3 class="text-lg font-extrabold text-on-surface">Standard</h3>
+            <span data-plan-badge="standard" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">Current Plan</span>
+          </div>
+          <p class="text-xs text-on-surface-variant mb-4">Solo consignment agents / Part-timers</p>
+          <div class="flex items-baseline gap-1.5 mb-1">
+            <span class="text-3xl font-extrabold text-on-surface" data-price-sgd="standard">$12</span>
+            <span class="text-xs font-semibold text-on-surface-variant" data-price-unit="standard">/ mo</span>
+          </div>
+          <p class="text-[11px] text-on-surface-variant mb-5" data-price-usd="standard">(~$9 USD)</p>
+          <ul class="space-y-2.5 text-xs text-on-surface">
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong>10</strong> plate numbers / month</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong>9</strong> photos per plate</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Standard clean frames unlocked</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>No watermark</span></li>
+          </ul>
+        </div>
+        <button type="button" data-plan-btn="standard" onclick="requestPlanChange('standard', 'Standard')" class="mt-6 w-full py-2.5 rounded-full bg-surface-container hover:bg-primary hover:text-white text-on-surface text-xs font-bold transition-colors">Choose Standard</button>
+      </div>
+
+      <!-- Pro (Hero Tier) -->
+      <div data-plan-card="pro" class="apple-card-white rounded-[28px] p-6 flex flex-col justify-between border-2 border-primary shadow-apple-float relative">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <div class="flex items-center gap-2">
+              <h3 class="text-lg font-extrabold text-on-surface">Pro</h3>
+              <span class="px-2 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold uppercase">Hero Tier</span>
+            </div>
+            <span data-plan-badge="pro" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">Current Plan</span>
+          </div>
+          <p class="text-xs text-on-surface-variant mb-4">Active car salespeople &amp; small dealers</p>
+          <div class="flex items-baseline gap-1.5 mb-1">
+            <span class="text-3xl font-extrabold text-primary" data-price-sgd="pro">$29</span>
+            <span class="text-xs font-semibold text-on-surface-variant" data-price-unit="pro">/ mo</span>
+          </div>
+          <p class="text-[11px] text-on-surface-variant mb-5" data-price-usd="pro">(~$22 USD)</p>
+          <ul class="space-y-2.5 text-xs text-on-surface">
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong>50</strong> plate numbers / month</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong>15</strong> photos per plate</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>All Pro Frames + Custom Dealership Logo upload</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Batch download (ZIP per car)</span></li>
+          </ul>
+        </div>
+        <button type="button" data-plan-btn="pro" onclick="requestPlanChange('pro', 'Pro')" class="mt-6 w-full py-2.5 rounded-full bg-primary hover:bg-primary-container text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5">
+          <span class="material-symbols-outlined text-[16px]">bolt</span>
+          <span>Upgrade to Pro</span>
+        </button>
+      </div>
+
+      <!-- Advanced -->
+      <div data-plan-card="advanced" class="apple-card-white rounded-[28px] p-6 flex flex-col justify-between border border-outline-variant/30 relative">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <h3 class="text-lg font-extrabold text-on-surface">Advanced</h3>
+            <span data-plan-badge="advanced" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">Current Plan</span>
+          </div>
+          <p class="text-xs text-on-surface-variant mb-4">Multi-branch dealerships &amp; high-volume yards</p>
+          <div class="flex items-baseline gap-1.5 mb-1">
+            <span class="text-3xl font-extrabold text-on-surface" data-price-sgd="advanced">$79</span>
+            <span class="text-xs font-semibold text-on-surface-variant" data-price-unit="advanced">/ mo</span>
+          </div>
+          <p class="text-[11px] text-on-surface-variant mb-5" data-price-usd="advanced">(~$59 USD)</p>
+          <ul class="space-y-2.5 text-xs text-on-surface">
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong>Unlimited</strong> plate numbers &amp; photos</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Custom branded frame templates</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong>3&ndash;5 team seats</strong> sharing the same dealership frame/logo kit</span></li>
+          </ul>
+        </div>
+        <button type="button" data-plan-btn="advanced" onclick="requestPlanChange('advanced', 'Advanced')" class="mt-6 w-full py-2.5 rounded-full bg-on-surface hover:bg-primary text-white text-xs font-bold transition-colors">Get Advanced</button>
+      </div>
+    </div>
+
+    <!-- Comparison Table -->
+    <div class="apple-card-white rounded-[28px] p-6 sm:p-8 border border-outline-variant/30 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-on-surface">Compare limits &amp; dealership features</h2>
+          <p class="text-xs text-on-surface-variant">Every plan keeps original car photos untouched and routes uncertain plates to Review.</p>
+        </div>
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
+          <span class="material-symbols-outlined text-[16px]">verified</span>
+          <span>Auto-Grouping Included</span>
+        </span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-outline-variant/30 text-on-surface-variant uppercase tracking-wider text-[11px]">
+              <th class="py-3 pr-4">Feature</th>
+              <th class="py-3 px-4">Free</th>
+              <th class="py-3 px-4">Standard</th>
+              <th class="py-3 px-4 text-primary font-bold">Pro (Hero Tier)</th>
+              <th class="py-3 pl-4">Advanced</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-outline-variant/20 text-on-surface">
+            <tr>
+              <td class="py-3 pr-4 font-semibold">Target User</td>
+              <td class="py-3 px-4 text-on-surface-variant">Window shoppers / Private sellers</td>
+              <td class="py-3 px-4 text-on-surface-variant">Solo consignment agents / Part-timers</td>
+              <td class="py-3 px-4 font-medium">Active car salespeople &amp; small dealers</td>
+              <td class="py-3 pl-4 text-on-surface-variant">Multi-branch dealerships &amp; high-volume yards</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-4 font-semibold">Monthly / Annual Price</td>
+              <td class="py-3 px-4">$0 / $0</td>
+              <td class="py-3 px-4">$12/mo &middot; $120/yr</td>
+              <td class="py-3 px-4 font-bold text-primary">$29/mo &middot; $290/yr</td>
+              <td class="py-3 pl-4">$79/mo &middot; $790/yr</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-4 font-semibold">Plate Numbers / Month</td>
+              <td class="py-3 px-4">1 plate</td>
+              <td class="py-3 px-4">10 plates</td>
+              <td class="py-3 px-4 font-semibold">50 plates</td>
+              <td class="py-3 pl-4 font-semibold">Unlimited</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-4 font-semibold">Photos per Plate</td>
+              <td class="py-3 px-4">Up to 3</td>
+              <td class="py-3 px-4">Up to 9</td>
+              <td class="py-3 px-4 font-semibold">Up to 15</td>
+              <td class="py-3 pl-4 font-semibold">Unlimited</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-4 font-semibold">Frames &amp; Branding</td>
+              <td class="py-3 px-4">Cover/blur only (No frames)</td>
+              <td class="py-3 px-4">Standard clean frames</td>
+              <td class="py-3 px-4 font-semibold">All Pro Frames + Custom Dealership Logo</td>
+              <td class="py-3 pl-4 font-semibold">Custom branded frame templates</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-4 font-semibold">Watermark &amp; Export</td>
+              <td class="py-3 px-4">Optional corner watermark</td>
+              <td class="py-3 px-4">No watermark</td>
+              <td class="py-3 px-4 font-semibold">No watermark + Batch ZIP per car</td>
+              <td class="py-3 pl-4 font-semibold">No watermark + Batch ZIP per car</td>
+            </tr>
+            <tr>
+              <td class="py-3 pr-4 font-semibold">Team Seats</td>
+              <td class="py-3 px-4">1</td>
+              <td class="py-3 px-4">1</td>
+              <td class="py-3 px-4">1</td>
+              <td class="py-3 pl-4 font-semibold">3&ndash;5 shared seats</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 </main>
 
 <!-- ========================================================================= -->
@@ -1536,6 +1744,10 @@ tailwind.config = {
     <span class="material-symbols-outlined text-[24px]">account_circle</span>
     <span class="text-[11px]">Profile</span>
   </button>
+  <button type="button" onclick="switchTab('pricing')" id="nav-mob-pricing" class="flex flex-col items-center gap-0.5 py-1 text-on-surface-variant font-medium">
+    <span class="material-symbols-outlined text-[24px]">workspace_premium</span>
+    <span class="text-[11px]">Pricing</span>
+  </button>
 </nav>
 
 <script>
@@ -1607,7 +1819,7 @@ tailwind.config = {
       tabPill.textContent = 'Profile & Dealership Workspace';
     }
 
-    ['upload', 'gallery', 'frames', 'profile'].forEach(t => {
+    ['upload', 'gallery', 'frames', 'profile', 'pricing'].forEach(t => {
       const sec = document.getElementById('screen-' + t);
       if (sec) {
         if (t === 'profile') {
@@ -1656,6 +1868,87 @@ tailwind.config = {
     if (tab === 'profile') {
       populateProfilePage();
     }
+
+    if (tab === 'pricing') {
+      renderPricingView();
+    }
+  }
+
+  let billingCycle = 'monthly';
+  const PLAN_PRICING = {
+    free: { mSgd: '$0', aSgd: '$0', mUsd: 'No credit card required', aUsd: 'No credit card required' },
+    standard: { mSgd: '$12', aSgd: '$120', mUsd: '(~$9 USD)', aUsd: '(~$90 USD · 2 months free)' },
+    pro: { mSgd: '$29', aSgd: '$290', mUsd: '(~$22 USD)', aUsd: '(~$220 USD · 2 months free)' },
+    advanced: { mSgd: '$79', aSgd: '$790', mUsd: '(~$59 USD)', aUsd: '(~$590 USD · 2 months free)' }
+  };
+
+  function setBillingCycle(cycle) {
+    billingCycle = cycle === 'annual' ? 'annual' : 'monthly';
+    const btnM = document.getElementById('billing-btn-monthly');
+    const btnA = document.getElementById('billing-btn-annual');
+    if (btnM && btnA) {
+      if (billingCycle === 'monthly') {
+        btnM.className = 'px-5 py-1.5 rounded-full text-xs font-bold bg-white text-primary shadow-sm transition-all';
+        btnA.className = 'px-5 py-1.5 rounded-full text-xs font-semibold text-on-surface-variant hover:text-on-surface transition-all flex items-center gap-1.5';
+      } else {
+        btnA.className = 'px-5 py-1.5 rounded-full text-xs font-bold bg-white text-primary shadow-sm transition-all flex items-center gap-1.5';
+        btnM.className = 'px-5 py-1.5 rounded-full text-xs font-semibold text-on-surface-variant hover:text-on-surface transition-all';
+      }
+    }
+    Object.keys(PLAN_PRICING).forEach(tier => {
+      const p = PLAN_PRICING[tier];
+      const sgdEl = document.querySelector(`[data-price-sgd="${tier}"]`);
+      const unitEl = document.querySelector(`[data-price-unit="${tier}"]`);
+      const usdEl = document.querySelector(`[data-price-usd="${tier}"]`);
+      if (sgdEl) sgdEl.textContent = billingCycle === 'annual' ? p.aSgd : p.mSgd;
+      if (unitEl) unitEl.textContent = billingCycle === 'annual' ? '/ yr' : '/ mo';
+      if (usdEl) usdEl.textContent = billingCycle === 'annual' ? p.aUsd : p.mUsd;
+    });
+  }
+
+  function renderPricingView() {
+    const plan = (appState && appState.plan) || { tier: 'free', label: 'Free', plates_per_month: 1, plates_used_month: 0, is_admin: false };
+    const summaryEl = document.getElementById('pricing-current-summary');
+    if (summaryEl) {
+      if (plan.is_admin) {
+        summaryEl.textContent = 'Current Plan: Admin (Unlimited plates & all Pro/Advanced features)';
+      } else {
+        const limitTxt = plan.plates_per_month > 0 ? `${plan.plates_used_month || 0} / ${plan.plates_per_month}` : `${plan.plates_used_month || 0} / Unlimited`;
+        summaryEl.textContent = `Current Plan: ${plan.label || 'Free'} • ${limitTxt} plates used this month`;
+      }
+    }
+    ['free', 'standard', 'pro', 'advanced'].forEach(tier => {
+      const badge = document.querySelector(`[data-plan-badge="${tier}"]`);
+      const btn = document.querySelector(`[data-plan-btn="${tier}"]`);
+      const isCurrent = !plan.is_admin && plan.tier === tier;
+      if (badge) badge.classList.toggle('hidden', !isCurrent);
+      if (btn) {
+        btn.disabled = isCurrent;
+        btn.classList.toggle('opacity-60', isCurrent);
+        btn.classList.toggle('cursor-default', isCurrent);
+        if (isCurrent) {
+          btn.textContent = 'Current Plan';
+        } else if (tier === 'free') {
+          btn.textContent = 'Start Free';
+        } else if (tier === 'standard') {
+          btn.textContent = 'Choose Standard';
+        } else if (tier === 'pro') {
+          btn.innerHTML = '<span class="material-symbols-outlined text-[16px]">bolt</span><span>Upgrade to Pro</span>';
+        } else {
+          btn.textContent = 'Get Advanced';
+        }
+      }
+    });
+  }
+
+  function requestPlanChange(tier, label) {
+    const isLoggedIn = Boolean(appState && appState.profile && appState.profile.is_logged_in);
+    if (!isLoggedIn) {
+      showGalleryToast(`Sign in or create an account in Profile first to request the ${label} plan.`, false);
+      switchTab('profile');
+      return;
+    }
+    showGalleryToast(`Plan upgrades are managed by your Workspace Admin. Ask your Admin to switch your account to ${label}.`, false);
   }
 
   // Fetch backend state for the currently authenticated account session
@@ -1674,6 +1967,7 @@ tailwind.config = {
       renderGallery();
       populateFrameStudioSelectors();
       populateProfilePage();
+      renderPricingView();
       switchTab(activeTab);
     } catch (err) {
       console.error('Error loading state:', err);
@@ -2077,6 +2371,10 @@ tailwind.config = {
       ev.preventDefault();
     }
     if (!carId) return;
+    if (appState.plan && !appState.plan.batch_zip) {
+      showGalleryToast('Batch ZIP export requires Pro or Advanced plan. Check the Pricing tab for details.', true);
+      return;
+    }
     const readyPhotos = (appState.cars_output && appState.cars_output[carId]) || [];
     if (readyPhotos.length === 0) {
       showGalleryToast('No processed/approved images ready to export for this car yet. Approve or cover plates in Review first.', true);

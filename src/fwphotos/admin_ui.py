@@ -593,17 +593,19 @@ tailwind.config = {
 
   const ROLE_BADGES = {
     admin: 'bg-[#d8e2ff] text-primary',
-    basic: 'bg-slate-100 text-slate-700',
-    premium_l1: 'bg-amber-100 text-amber-800',
-    premium_l2: 'bg-emerald-100 text-emerald-800'
+    free: 'bg-slate-100 text-slate-700',
+    standard: 'bg-sky-100 text-sky-800',
+    pro: 'bg-amber-100 text-amber-800',
+    advanced: 'bg-emerald-100 text-emerald-800'
   };
 
   function renderAdminUsers() {
     const q = (document.getElementById('adm-user-search')?.value || '').trim().toLowerCase();
     const list = (adminData.users || []).filter(u => !q || u.email.toLowerCase().includes(q));
     document.getElementById('adm-users-tbody').innerHTML = list.map(u => {
-      const roleVal = u.role || (u.id === 1 ? 'admin' : 'basic');
-      const roleCls = ROLE_BADGES[roleVal] || ROLE_BADGES.basic;
+      const roleVal = u.role || (u.id === 1 ? 'admin' : 'free');
+      const roleCls = ROLE_BADGES[roleVal] || ROLE_BADGES.free;
+      const usedMo = Number(u.plates_used_month || 0);
       return `
       <tr>
         <td class="px-4 py-3 font-mono text-slate-500">#${u.id}</td>
@@ -617,10 +619,12 @@ tailwind.config = {
             <select onchange="updateAdminUserRole(${u.id}, this.value)" ${u.id === 1 ? 'disabled title="Primary Admin #1 cannot be downgraded"' : ''}
                     class="px-2 py-1 rounded-lg bg-slate-50 border border-border-grid text-[11px] font-semibold disabled:opacity-50">
               <option value="admin" ${roleVal === 'admin' ? 'selected' : ''}>Admin</option>
-              <option value="basic" ${roleVal === 'basic' ? 'selected' : ''}>Basic User</option>
-              <option value="premium_l1" ${roleVal === 'premium_l1' ? 'selected' : ''}>Premium User L1</option>
-              <option value="premium_l2" ${roleVal === 'premium_l2' ? 'selected' : ''}>Premium User L2</option>
+              <option value="free" ${roleVal === 'free' ? 'selected' : ''}>Free</option>
+              <option value="standard" ${roleVal === 'standard' ? 'selected' : ''}>Standard</option>
+              <option value="pro" ${roleVal === 'pro' ? 'selected' : ''}>Pro</option>
+              <option value="advanced" ${roleVal === 'advanced' ? 'selected' : ''}>Advanced</option>
             </select>
+            ${u.id !== 1 ? `<span class="text-[10px] text-slate-500 font-medium">${usedMo} mo</span>` : ''}
           </div>
         </td>
         <td class="px-4 py-3 uppercase text-[10px] font-bold">${u.auth_provider}</td>
@@ -632,6 +636,7 @@ tailwind.config = {
         <td class="px-4 py-3 text-right space-x-2">
           ${u.is_active === false ? `<button type="button" onclick="resendAdminUserOtp(${u.id})" class="text-amber-700 font-semibold hover:underline">Resend OTP</button>` : ''}
           ${u.is_active === false ? `<button type="button" onclick="activateAdminUser(${u.id})" class="text-emerald-700 font-semibold hover:underline">Activate</button>` : ''}
+          ${u.id !== 1 ? `<button type="button" onclick="resetAdminUserUsage(${u.id}, '${u.email}')" class="text-slate-600 font-semibold hover:underline">Reset Usage</button>` : ''}
           <button type="button" onclick="revokeUserSessions(${u.id})" class="text-primary font-semibold hover:underline">Revoke Sessions</button>
           ${u.id !== 1 ? `<button type="button" onclick="deleteAdminUser(${u.id}, '${u.email}')" class="text-rose-600 font-semibold hover:underline">Delete</button>` : ''}
         </td>
@@ -960,7 +965,20 @@ tailwind.config = {
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      alert(data.detail || 'Could not update user role.');
+      alert(data.detail || 'Could not update user plan/role.');
+    }
+    await loadAdminDashboard();
+  }
+
+  async function resetAdminUserUsage(uid, email) {
+    if (!confirm(`Reset monthly plate usage counter for ${email}?`)) return;
+    const res = await fetch(`/api/admin/users/${uid}/reset-usage`, {
+      method: 'POST',
+      credentials: 'same-origin'
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.detail || 'Could not reset monthly usage.');
     }
     await loadAdminDashboard();
   }

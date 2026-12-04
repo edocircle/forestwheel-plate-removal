@@ -86,5 +86,65 @@ storage:
   secret_key_env: "FW_S3_SECRET_KEY"
   local_cache_max_mb: 500
 
+monetization:
+  plans:
+    free:
+      label: "Free"
+      tagline: "Window shoppers / Private sellers"
+      monthly_sgd: 0
+      annual_sgd: 0
+      monthly_usd_approx: 0
+      plates_per_month: 1
+      photos_per_plate: 3
+      frames_tier: "none"
+      custom_logo: false
+      watermark_optional: true
+      watermark_required: false
+      batch_zip: false
+      team_seats: 1
+    standard:
+      label: "Standard"
+      tagline: "Solo consignment agents / Part-timers"
+      monthly_sgd: 12
+      annual_sgd: 120
+      monthly_usd_approx: 9
+      plates_per_month: 10
+      photos_per_plate: 9
+      frames_tier: "standard"
+      custom_logo: false
+      watermark_optional: false
+      watermark_required: false
+      batch_zip: false
+      team_seats: 1
+    pro:
+      label: "Pro"
+      tagline: "Active car salespeople & small dealers"
+      monthly_sgd: 29
+      annual_sgd: 290
+      monthly_usd_approx: 22
+      plates_per_month: 50
+      photos_per_plate: 15
+      frames_tier: "pro"
+      custom_logo: true
+      watermark_optional: false
+      watermark_required: false
+      batch_zip: true
+      team_seats: 1
+    advanced:
+      label: "Advanced"
+      tagline: "Multi-branch dealerships & high-volume yards"
+      monthly_sgd: 79
+      annual_sgd: 790
+      monthly_usd_approx: 59
+      plates_per_month: 0
+      photos_per_plate: 0
+      frames_tier: "custom"
+      custom_logo: true
+      watermark_optional: false
+      watermark_required: false
+      batch_zip: true
+      team_seats: 5
+
+
 
 

@@ -26,9 +26,10 @@ LOCKOUT_MINUTES = 15
 
 VALID_ROLES: dict[str, str] = {
     "admin": "Admin",
-    "basic": "Basic User",
-    "premium_l1": "Premium User L1",
-    "premium_l2": "Premium User L2",
+    "free": "Free",
+    "standard": "Standard",
+    "pro": "Pro",
+    "advanced": "Advanced",
 }
 SESSION_TTL_DAYS = 30
 
@@ -85,7 +86,7 @@ class AccountDatabase:
                     google_name TEXT NOT NULL DEFAULT '',
                     google_picture TEXT NOT NULL DEFAULT '',
                     auth_provider TEXT NOT NULL DEFAULT 'email',
-                    role TEXT NOT NULL DEFAULT 'basic',
+                    role TEXT NOT NULL DEFAULT 'free',
                     is_active INTEGER NOT NULL DEFAULT 1,
                     activation_otp_hash TEXT NOT NULL DEFAULT '',
                     activation_otp_expires_at TEXT NOT NULL DEFAULT '',
@@ -133,12 +134,24 @@ class AccountDatabase:
                     require_email_activation INTEGER NOT NULL DEFAULT 0,
                     updated_at TEXT NOT NULL DEFAULT ''
                 );
+                CREATE TABLE IF NOT EXISTS monthly_usage (
+                    user_id INTEGER NOT NULL,
+                    year_month TEXT NOT NULL,
+                    car_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, year_month, car_hash),
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
                 """
             )
             cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(users)").fetchall()}
             if "role" not in cols:
-                conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'basic'")
+                conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'free'")
                 conn.execute("UPDATE users SET role = 'admin' WHERE id = 1")
+            conn.execute(
+                "UPDATE users SET role = 'free' WHERE role IN ('basic', 'premium_l1', 'premium_l2') OR role IS NULL OR role = ''"
+            )
+            conn.execute("UPDATE users SET role = 'admin' WHERE id = 1")
             if "is_active" not in cols:
                 conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
             if "activation_otp_hash" not in cols:
@@ -322,7 +335,7 @@ class AccountDatabase:
                 user_id = int(existing["id"])
             else:
                 existing_count = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
-                initial_role = "admin" if existing_count == 0 else "basic"
+                initial_role = "admin" if existing_count == 0 else "free"
                 is_active_val = 0 if (require_activation and existing_count > 0) else 1
                 cur = conn.execute(
                     """
@@ -482,7 +495,7 @@ class AccountDatabase:
                     event_type = "google_oauth_login"
                 else:
                     existing_count = int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
-                    initial_role = "admin" if existing_count == 0 else "basic"
+                    initial_role = "admin" if existing_count == 0 else "free"
                     cur = conn.execute(
                         """
                         INSERT INTO users (
@@ -714,27 +727,30 @@ class AccountDatabase:
     def list_all_users(self) -> list[dict[str, Any]]:
         """Return all registered accounts with active session counts (public-safe fields only)."""
         now_iso = _utc_iso()
+        cur_month = _utc_now().strftime("%Y-%m")
         with self._connect() as conn:
             rows = conn.execute(
                 """
                 SELECT
                     u.id, u.email, u.auth_provider, u.role, u.is_active, u.google_email, u.google_name,
                     u.failed_login_attempts, u.locked_until, u.created_at, u.last_login_at,
-                    (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at >= ?) AS active_sessions
+                    (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at >= ?) AS active_sessions,
+                    (SELECT COUNT(*) FROM monthly_usage m WHERE m.user_id = u.id AND m.year_month = ?) AS plates_used_month
                 FROM users u
                 ORDER BY u.id ASC
                 """,
-                (now_iso,),
+                (now_iso, cur_month),
             ).fetchall()
         return [
             {
                 **dict(r),
                 "is_active": bool(int(r["is_active"]) if r["is_active"] is not None else 1),
-                "role": str(r["role"] or ("admin" if int(r["id"]) == 1 else "basic")),
+                "role": str(r["role"] or ("admin" if int(r["id"]) == 1 else "free")),
                 "role_label": VALID_ROLES.get(
-                    str(r["role"] or ("admin" if int(r["id"]) == 1 else "basic")),
-                    "Basic User",
+                    str(r["role"] or ("admin" if int(r["id"]) == 1 else "free")),
+                    "Free",
                 ),
+                "plates_used_month": int(r["plates_used_month"] or 0),
             }
             for r in rows
         ]
@@ -842,7 +858,7 @@ class AccountDatabase:
         actor_email: str = "",
         ip_address: str = "",
     ) -> dict[str, Any]:
-        """Update a user's role (admin, basic, premium_l1, premium_l2)."""
+        """Update a user's role (admin, free, standard, pro, advanced)."""
         norm_role = role.strip().lower()
         if norm_role not in VALID_ROLES:
             raise ValueError(f"Invalid role '{role}'. Must be one of: {sorted(VALID_ROLES.keys())}")
@@ -861,11 +877,86 @@ class AccountDatabase:
             email=user["email"],
             user_id=user_id,
             ip_address=ip_address,
-            detail=f"Role set to {VALID_ROLES[norm_role]} by {actor_email or 'admin'}",
+            detail=f"Plan/role set to {VALID_ROLES[norm_role]} by {actor_email or 'admin'}",
         )
         updated = self.get_user_by_id(user_id)
         assert updated is not None
         return updated
+
+    @staticmethod
+    def _car_usage_hash(car_id: str) -> str:
+        """Hash car_id for monthly quota tracking without storing plate text."""
+        return hashlib.sha256(car_id.strip().upper().encode("utf-8")).hexdigest()[:24]
+
+    def get_monthly_plates_used(self, user_id: int, year_month: str | None = None) -> int:
+        """Return count of distinct car/plate groups processed by user in the given YYYY-MM month."""
+        ym = year_month or _utc_now().strftime("%Y-%m")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM monthly_usage WHERE user_id = ? AND year_month = ?",
+                (user_id, ym),
+            ).fetchone()
+        return int(row["cnt"]) if row else 0
+
+    def has_used_plate_this_month(
+        self, user_id: int, car_id: str, year_month: str | None = None
+    ) -> bool:
+        """Return True if this car_id has already been counted toward the user's monthly quota."""
+        ym = year_month or _utc_now().strftime("%Y-%m")
+        ch = self._car_usage_hash(car_id)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM monthly_usage WHERE user_id = ? AND year_month = ? AND car_hash = ?",
+                (user_id, ym, ch),
+            ).fetchone()
+        return row is not None
+
+    def record_plate_usage(
+        self, user_id: int, car_id: str, year_month: str | None = None
+    ) -> int:
+        """Record a car_id in monthly_usage (idempotent) and return updated monthly count."""
+        ym = year_month or _utc_now().strftime("%Y-%m")
+        ch = self._car_usage_hash(car_id)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO monthly_usage (user_id, year_month, car_hash, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (user_id, ym, ch, _utc_iso()),
+            )
+            row = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM monthly_usage WHERE user_id = ? AND year_month = ?",
+                (user_id, ym),
+            ).fetchone()
+        return int(row["cnt"]) if row else 0
+
+    def reset_monthly_usage(
+        self,
+        user_id: int,
+        year_month: str | None = None,
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> int:
+        """Admin action: reset a user's monthly plate usage counter."""
+        ym = year_month or _utc_now().strftime("%Y-%m")
+        user = self.get_user_by_id(user_id)
+        if not user:
+            raise ValueError("User account not found.")
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM monthly_usage WHERE user_id = ? AND year_month = ?",
+                (user_id, ym),
+            )
+            deleted = int(cur.rowcount or 0)
+        self.log_event(
+            "admin_usage_reset",
+            email=user["email"],
+            user_id=user_id,
+            ip_address=ip_address,
+            detail=f"Monthly usage ({ym}) reset ({deleted} entries) by {actor_email or 'admin'}",
+        )
+        return deleted
 
     def list_recent_audit_logs(self, limit: int = 40) -> list[dict[str, Any]]:
         """Return the most recent site-wide security audit events."""

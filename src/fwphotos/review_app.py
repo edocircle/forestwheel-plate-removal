@@ -292,6 +292,147 @@ def create_review_app(
 
     active_user_id_ctx: ContextVar[int | None] = ContextVar("active_user_id_ctx", default=None)
 
+    def _get_plans_catalog() -> dict[str, dict[str, Any]]:
+        """Return monetization plan definitions from config/settings.yaml with safe defaults."""
+        default_plans: dict[str, dict[str, Any]] = {
+            "free": {
+                "label": "Free",
+                "tagline": "Window shoppers / Private sellers",
+                "monthly_sgd": 0,
+                "annual_sgd": 0,
+                "monthly_usd_approx": 0,
+                "plates_per_month": 1,
+                "photos_per_plate": 3,
+                "frames_tier": "none",
+                "custom_logo": False,
+                "watermark_optional": True,
+                "watermark_required": False,
+                "batch_zip": False,
+                "team_seats": 1,
+            },
+            "standard": {
+                "label": "Standard",
+                "tagline": "Solo consignment agents / Part-timers",
+                "monthly_sgd": 12,
+                "annual_sgd": 120,
+                "monthly_usd_approx": 9,
+                "plates_per_month": 10,
+                "photos_per_plate": 9,
+                "frames_tier": "standard",
+                "custom_logo": False,
+                "watermark_optional": False,
+                "watermark_required": False,
+                "batch_zip": False,
+                "team_seats": 1,
+            },
+            "pro": {
+                "label": "Pro",
+                "tagline": "Active car salespeople & small dealers",
+                "monthly_sgd": 29,
+                "annual_sgd": 290,
+                "monthly_usd_approx": 22,
+                "plates_per_month": 50,
+                "photos_per_plate": 15,
+                "frames_tier": "pro",
+                "custom_logo": True,
+                "watermark_optional": False,
+                "watermark_required": False,
+                "batch_zip": True,
+                "team_seats": 1,
+            },
+            "advanced": {
+                "label": "Advanced",
+                "tagline": "Multi-branch dealerships & high-volume yards",
+                "monthly_sgd": 79,
+                "annual_sgd": 790,
+                "monthly_usd_approx": 59,
+                "plates_per_month": 0,
+                "photos_per_plate": 0,
+                "frames_tier": "custom",
+                "custom_logo": True,
+                "watermark_optional": False,
+                "watermark_required": False,
+                "batch_zip": True,
+                "team_seats": 5,
+            },
+        }
+        cfg_plans = settings.get("monetization", {}).get("plans", {})
+        if isinstance(cfg_plans, dict):
+            for k, v in cfg_plans.items():
+                if k in default_plans and isinstance(v, dict):
+                    default_plans[k] = {**default_plans[k], **v}
+        return default_plans
+
+    def _get_user_plan_info() -> dict[str, Any]:
+        """Return the active user's plan tier, limits, and monthly plate usage."""
+        catalog = _get_plans_catalog()
+        uid = active_user_id_ctx.get()
+        is_guest = _is_guest_trial()
+        if uid is None and not is_guest:
+            return {
+                "tier": "admin",
+                "label": "Admin (Unlimited)",
+                "is_admin": True,
+                "is_guest": False,
+                "plates_per_month": 0,
+                "photos_per_plate": 0,
+                "plates_used_month": 0,
+                "frames_tier": "custom",
+                "custom_logo": True,
+                "watermark_optional": True,
+                "batch_zip": True,
+                "team_seats": 5,
+            }
+        if is_guest or uid is None:
+            free_cfg = catalog["free"]
+            return {
+                "tier": "free",
+                "label": free_cfg["label"],
+                "is_admin": False,
+                "is_guest": True,
+                "plates_per_month": int(free_cfg.get("plates_per_month", 1)),
+                "photos_per_plate": int(free_cfg.get("photos_per_plate", 3)),
+                "plates_used_month": 0,
+                "frames_tier": str(free_cfg.get("frames_tier", "none")),
+                "custom_logo": bool(free_cfg.get("custom_logo", False)),
+                "watermark_optional": bool(free_cfg.get("watermark_optional", True)),
+                "batch_zip": bool(free_cfg.get("batch_zip", False)),
+                "team_seats": int(free_cfg.get("team_seats", 1)),
+            }
+        db_user = auth_db.get_user_by_id(uid)
+        role = str((db_user or {}).get("role") or ("admin" if uid == 1 else "free")).lower()
+        if role == "admin" or uid == 1:
+            return {
+                "tier": "admin",
+                "label": "Admin (Unlimited)",
+                "is_admin": True,
+                "is_guest": False,
+                "plates_per_month": 0,
+                "photos_per_plate": 0,
+                "plates_used_month": auth_db.get_monthly_plates_used(uid),
+                "frames_tier": "custom",
+                "custom_logo": True,
+                "watermark_optional": True,
+                "batch_zip": True,
+                "team_seats": 5,
+            }
+        tier = role if role in catalog else "free"
+        pcfg = catalog[tier]
+        return {
+            "tier": tier,
+            "label": str(pcfg.get("label", tier.title())),
+            "is_admin": False,
+            "is_guest": False,
+            "plates_per_month": int(pcfg.get("plates_per_month", 1)),
+            "photos_per_plate": int(pcfg.get("photos_per_plate", 3)),
+            "plates_used_month": auth_db.get_monthly_plates_used(uid),
+            "frames_tier": str(pcfg.get("frames_tier", "none")),
+            "custom_logo": bool(pcfg.get("custom_logo", False)),
+            "watermark_optional": bool(pcfg.get("watermark_optional", False)),
+            "batch_zip": bool(pcfg.get("batch_zip", False)),
+            "team_seats": int(pcfg.get("team_seats", 1)),
+        }
+
     def _is_guest_trial() -> bool:
         uid = active_user_id_ctx.get()
         if uid is not None:
@@ -508,7 +649,7 @@ def create_review_app(
             google_email_val = str(db_user.get("google_email") or "")
             google_linked = bool(db_user.get("google_sub") and google_email_val)
             has_pw = bool(db_user.get("password_hash") and db_user.get("password_salt"))
-            user_role = str(db_user.get("role") or ("admin" if int(db_user["id"]) == 1 else "basic"))
+            user_role = str(db_user.get("role") or ("admin" if int(db_user["id"]) == 1 else "free"))
             return {
                 "user_id": int(db_user["id"]),
                 "username": email_val or str(raw.get("username") or default_user),
@@ -520,7 +661,7 @@ def create_review_app(
                 "has_password": has_pw,
                 "auth_provider": str(db_user.get("auth_provider") or "email"),
                 "role": user_role,
-                "role_label": VALID_ROLES.get(user_role, "Basic User"),
+                "role_label": VALID_ROLES.get(user_role, "Free"),
                 "is_logged_in": True,
                 "is_admin": user_role == "admin" or int(db_user["id"]) == 1,
                 "has_account": True,
@@ -1102,6 +1243,18 @@ def create_review_app(
                 "cars_meta": _load_json_dict(cars_meta_file),
                 "frame_config": _get_frame_config(),
                 "profile": _get_user_profile(tok),
+                "plan": _get_user_plan_info(),
+            }
+        )
+
+    @app.get("/api/plan")
+    def api_get_plan(_user: str = Depends(verify_auth)) -> JSONResponse:
+        """Return the active user's monetization plan, monthly usage, and full tier catalog."""
+        return JSONResponse(
+            content={
+                "ok": True,
+                "plan": _get_user_plan_info(),
+                "catalog": _get_plans_catalog(),
             }
         )
 
@@ -1142,6 +1295,12 @@ def create_review_app(
         _user: str = Depends(verify_auth),
     ) -> JSONResponse:
         """Upload a custom dealership brand logo for the web app header and optional photo frame watermark."""
+        plan = _get_user_plan_info()
+        if not plan.get("custom_logo"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Custom dealership logo upload requires Pro or Advanced plan.",
+            )
         tok = _get_session_token(request)
         raw_bytes = await file.read()
         if not raw_bytes:
@@ -1854,6 +2013,20 @@ def create_review_app(
         _user: str = Depends(verify_auth),
     ) -> JSONResponse:
         """Save the global Frame configuration and re-apply it to existing output photos."""
+        plan = _get_user_plan_info()
+        req_style = str(payload.get("template_style", "")).strip()
+        if not plan.get("is_admin"):
+            ftier = plan.get("frames_tier", "none")
+            if ftier == "none" and req_style and req_style != "clean_blank":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Frame templates require Standard, Pro, or Advanced plan.",
+                )
+            if ftier == "standard" and req_style in {"glass_overlay"}:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Pro frame styles require Pro or Advanced plan.",
+                )
         cur = _get_frame_config()
         new_cfg = {
             "ratio": str(payload.get("ratio", cur["ratio"])),
@@ -1984,6 +2157,25 @@ def create_review_app(
     ) -> JSONResponse:
         """Accept multiple uploaded vehicle photos, cover plates, and compose into selected ratio."""
         clean_cid = _sanitize_car_id(car_id)
+        plan = _get_user_plan_info()
+        uid = active_user_id_ctx.get()
+        if not plan.get("is_admin") and uid is not None:
+            plates_limit = int(plan.get("plates_per_month", 1))
+            if plates_limit > 0 and not auth_db.has_used_plate_this_month(uid, clean_cid):
+                if int(plan.get("plates_used_month", 0)) >= plates_limit:
+                    raise HTTPException(
+                        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                        detail=f"Monthly limit reached ({plates_limit} plate{'s' if plates_limit == 1 else ''}/month on {plan['label']} plan). Contact Admin to upgrade.",
+                    )
+            photos_limit = int(plan.get("photos_per_plate", 3))
+            if photos_limit > 0:
+                out_existing = len(_discover_folder_tree(output_dir, is_review=False).get(clean_cid, []))
+                rev_existing = len(_discover_folder_tree(review_dir, is_review=True).get(clean_cid, []))
+                if out_existing + rev_existing + len(files) > photos_limit:
+                    raise HTTPException(
+                        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                        detail=f"Photo limit reached (up to {photos_limit} photos per plate on {plan['label']} plan). Contact Admin to upgrade.",
+                    )
         profile_name = resolve_ratio_profile(ratio, default_profile="ratio_16_9")
 
         # Save car metadata (plate display string, model, price, specs, masking style)
@@ -2125,6 +2317,8 @@ def create_review_app(
                 out_count += 1
 
             _save_json_dict(car_state_json, car_state)
+            if uid is not None and not plan.get("is_admin"):
+                auth_db.record_plate_usage(uid, clean_cid)
 
             if photo_storage.is_s3:
                 _sync_local_dir_to_s3(car_inbox, f"inbox/{clean_cid}", remove_local=True)
@@ -2156,6 +2350,16 @@ def create_review_app(
     ) -> JSONResponse:
         """Copy sample photos from data/test_photos into a car batch and run the pipeline."""
         clean_cid = _sanitize_car_id(car_id)
+        plan = _get_user_plan_info()
+        uid = active_user_id_ctx.get()
+        if not plan.get("is_admin") and uid is not None:
+            plates_limit = int(plan.get("plates_per_month", 1))
+            if plates_limit > 0 and not auth_db.has_used_plate_this_month(uid, clean_cid):
+                if int(plan.get("plates_used_month", 0)) >= plates_limit:
+                    raise HTTPException(
+                        status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                        detail=f"Monthly limit reached ({plates_limit} plate{'s' if plates_limit == 1 else ''}/month on {plan['label']} plan). Contact Admin to upgrade.",
+                    )
         profile_name = resolve_ratio_profile(ratio, default_profile="ratio_16_9")
         sample_src = Path(paths_cfg.get("input_dir", "data/test_photos"))
         if not sample_src.exists():
@@ -2299,6 +2503,12 @@ def create_review_app(
         _user: str = Depends(verify_auth),
     ) -> Response:
         """Export all processed photos for a Car ID as a ZIP archive using the pre-selected Frame config."""
+        plan = _get_user_plan_info()
+        if not plan.get("batch_zip"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Batch ZIP export requires Pro or Advanced plan.",
+            )
         safe_car = _validate_path_segment(car_id)
         out_tree = _discover_folder_tree(output_dir, is_review=False)
         car_items = out_tree.get(safe_car, [])
@@ -3464,7 +3674,7 @@ def create_review_app(
         payload: dict[str, Any] = Body(...),
         _user: str = Depends(verify_auth),
     ) -> JSONResponse:
-        """Admin action: grant or update a user's role (admin, basic, premium_l1, premium_l2)."""
+        """Admin action: grant or update a user's plan/role (admin, free, standard, pro, advanced)."""
         admin_user = _require_admin_user(request)
         new_role = str(payload.get("role") or "").strip().lower()
         try:
@@ -3481,9 +3691,27 @@ def create_review_app(
                 "ok": True,
                 "user_id": uid,
                 "role": updated["role"],
-                "role_label": VALID_ROLES.get(str(updated["role"]), "Basic User"),
+                "role_label": VALID_ROLES.get(str(updated["role"]), "Free"),
             }
         )
+
+    @app.post("/api/admin/users/{uid}/reset-usage")
+    def api_admin_reset_user_usage(
+        uid: int,
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: reset a user's monthly plate usage counter."""
+        admin_user = _require_admin_user(request)
+        try:
+            deleted = auth_db.reset_monthly_usage(
+                user_id=uid,
+                actor_email=str(admin_user["email"]),
+                ip_address=_client_ip(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return JSONResponse(content={"ok": True, "user_id": uid, "cleared": deleted})
 
     @app.get("/api/admin/media/{uid}/{car_id}/{filename}")
     def api_admin_vehicle_media(
