@@ -87,6 +87,8 @@ class AccountDatabase:
                     google_picture TEXT NOT NULL DEFAULT '',
                     auth_provider TEXT NOT NULL DEFAULT 'email',
                     role TEXT NOT NULL DEFAULT 'free',
+                    billing_cycle TEXT NOT NULL DEFAULT 'none',
+                    billing_status TEXT NOT NULL DEFAULT 'active',
                     is_active INTEGER NOT NULL DEFAULT 1,
                     activation_otp_hash TEXT NOT NULL DEFAULT '',
                     activation_otp_expires_at TEXT NOT NULL DEFAULT '',
@@ -142,12 +144,29 @@ class AccountDatabase:
                     PRIMARY KEY (user_id, year_month, car_hash),
                     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
                 );
+                CREATE TABLE IF NOT EXISTS invoices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    invoice_no TEXT NOT NULL UNIQUE,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    email TEXT NOT NULL,
+                    plan_tier TEXT NOT NULL,
+                    billing_cycle TEXT NOT NULL,
+                    amount_sgd REAL NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    issued_at TEXT NOT NULL,
+                    due_at TEXT NOT NULL,
+                    paid_at TEXT NOT NULL DEFAULT ''
+                );
                 """
             )
             cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(users)").fetchall()}
             if "role" not in cols:
                 conn.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'free'")
                 conn.execute("UPDATE users SET role = 'admin' WHERE id = 1")
+            if "billing_cycle" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN billing_cycle TEXT NOT NULL DEFAULT 'none'")
+            if "billing_status" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN billing_status TEXT NOT NULL DEFAULT 'active'")
             conn.execute(
                 "UPDATE users SET role = 'free' WHERE role IN ('basic', 'premium_l1', 'premium_l2') OR role IS NULL OR role = ''"
             )
@@ -732,10 +751,13 @@ class AccountDatabase:
             rows = conn.execute(
                 """
                 SELECT
-                    u.id, u.email, u.auth_provider, u.role, u.is_active, u.google_email, u.google_name,
+                    u.id, u.email, u.auth_provider, u.role, u.billing_cycle, u.billing_status,
+                    u.is_active, u.google_email, u.google_name,
                     u.failed_login_attempts, u.locked_until, u.created_at, u.last_login_at,
                     (SELECT COUNT(*) FROM user_sessions s WHERE s.user_id = u.id AND s.expires_at >= ?) AS active_sessions,
-                    (SELECT COUNT(*) FROM monthly_usage m WHERE m.user_id = u.id AND m.year_month = ?) AS plates_used_month
+                    (SELECT COUNT(*) FROM monthly_usage m WHERE m.user_id = u.id AND m.year_month = ?) AS plates_used_month,
+                    (SELECT i.invoice_no FROM invoices i WHERE i.user_id = u.id ORDER BY i.id DESC LIMIT 1) AS last_invoice_no,
+                    (SELECT i.status FROM invoices i WHERE i.user_id = u.id ORDER BY i.id DESC LIMIT 1) AS last_invoice_status
                 FROM users u
                 ORDER BY u.id ASC
                 """,
@@ -750,7 +772,11 @@ class AccountDatabase:
                     str(r["role"] or ("admin" if int(r["id"]) == 1 else "free")),
                     "Free",
                 ),
+                "billing_cycle": str(r["billing_cycle"] or "none"),
+                "billing_status": str(r["billing_status"] or "active"),
                 "plates_used_month": int(r["plates_used_month"] or 0),
+                "last_invoice_no": str(r["last_invoice_no"] or ""),
+                "last_invoice_status": str(r["last_invoice_status"] or ""),
             }
             for r in rows
         ]
@@ -957,6 +983,138 @@ class AccountDatabase:
             detail=f"Monthly usage ({ym}) reset ({deleted} entries) by {actor_email or 'admin'}",
         )
         return deleted
+
+    def update_user_subscription(
+        self,
+        user_id: int,
+        role: str,
+        billing_cycle: str = "none",
+        billing_status: str = "active",
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Admin action: update a user's plan tier, billing cycle, and billing status."""
+        norm_role = role.strip().lower()
+        if norm_role not in VALID_ROLES:
+            raise ValueError(f"Invalid role '{role}'. Must be one of: {sorted(VALID_ROLES.keys())}")
+        if int(user_id) == 1 and norm_role != "admin":
+            raise ValueError("Cannot downgrade the primary Admin account (#1).")
+        norm_cycle = billing_cycle.strip().lower()
+        if norm_cycle not in {"none", "monthly", "annual"}:
+            raise ValueError("Invalid billing_cycle. Must be 'none', 'monthly', or 'annual'.")
+        norm_status = billing_status.strip().lower()
+        if norm_status not in {"active", "past_due", "suspended"}:
+            raise ValueError("Invalid billing_status. Must be 'active', 'past_due', or 'suspended'.")
+        user = self.get_user_by_id(user_id)
+        if not user:
+            raise ValueError("User account not found.")
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE users SET role = ?, billing_cycle = ?, billing_status = ?, updated_at = ? WHERE id = ?",
+                (norm_role, norm_cycle, norm_status, _utc_iso(), user_id),
+            )
+        self.log_event(
+            "admin_subscription_updated",
+            email=user["email"],
+            user_id=user_id,
+            ip_address=ip_address,
+            detail=f"Plan={VALID_ROLES[norm_role]}, cycle={norm_cycle}, status={norm_status} by {actor_email or 'admin'}",
+        )
+        updated = self.get_user_by_id(user_id)
+        assert updated is not None
+        return updated
+
+    def create_invoice(
+        self,
+        user_id: int,
+        plan_tier: str,
+        billing_cycle: str,
+        amount_sgd: float,
+        due_days: int = 14,
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Create and persist a dealership billing invoice."""
+        user = self.get_user_by_id(user_id)
+        if not user:
+            raise ValueError("User account not found.")
+        norm_tier = plan_tier.strip().lower()
+        if norm_tier not in VALID_ROLES or norm_tier in {"admin", "free"}:
+            raise ValueError("Invoice plan_tier must be 'standard', 'pro', or 'advanced'.")
+        norm_cycle = billing_cycle.strip().lower()
+        if norm_cycle not in {"monthly", "annual"}:
+            raise ValueError("Invoice billing_cycle must be 'monthly' or 'annual'.")
+
+        now_dt = _utc_now()
+        due_dt = now_dt + timedelta(days=max(1, int(due_days)))
+        with self._connect() as conn:
+            seq = int(conn.execute("SELECT COALESCE(MAX(id), 0) + 1 FROM invoices").fetchone()[0])
+            inv_no = f"INV-{now_dt.strftime('%Y')}-{seq:04d}"
+            cur = conn.execute(
+                """
+                INSERT INTO invoices (invoice_no, user_id, email, plan_tier, billing_cycle, amount_sgd, status, issued_at, due_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+                """,
+                (
+                    inv_no,
+                    user_id,
+                    str(user["email"]),
+                    norm_tier,
+                    norm_cycle,
+                    float(amount_sgd),
+                    _utc_iso(now_dt),
+                    _utc_iso(due_dt),
+                ),
+            )
+            inv_id = int(cur.lastrowid)
+            row = conn.execute("SELECT * FROM invoices WHERE id = ?", (inv_id,)).fetchone()
+        self.log_event(
+            "admin_invoice_issued",
+            email=str(user["email"]),
+            user_id=user_id,
+            ip_address=ip_address,
+            detail=f"Issued {inv_no} ({norm_tier}/{norm_cycle}, S${amount_sgd:.2f}) by {actor_email or 'admin'}",
+        )
+        return dict(row) if row else {}
+
+    def list_invoices(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Return recent generated invoices newest first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM invoices ORDER BY id DESC LIMIT ?",
+                (max(1, min(int(limit), 500)),),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_invoice_status(
+        self,
+        invoice_id: int,
+        status: str,
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Update an invoice status ('paid', 'pending', 'void')."""
+        norm_status = status.strip().lower()
+        if norm_status not in {"paid", "pending", "void"}:
+            raise ValueError("Invalid invoice status. Must be 'paid', 'pending', or 'void'.")
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
+            if not row:
+                raise ValueError("Invoice not found.")
+            paid_at = _utc_iso() if norm_status == "paid" else ""
+            conn.execute(
+                "UPDATE invoices SET status = ?, paid_at = ? WHERE id = ?",
+                (norm_status, paid_at, invoice_id),
+            )
+            updated = conn.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
+        self.log_event(
+            "admin_invoice_updated",
+            email=str(row["email"]),
+            user_id=int(row["user_id"]),
+            ip_address=ip_address,
+            detail=f"Invoice {row['invoice_no']} marked {norm_status} by {actor_email or 'admin'}",
+        )
+        return dict(updated) if updated else {}
 
     def list_recent_audit_logs(self, limit: int = 40) -> list[dict[str, Any]]:
         """Return the most recent site-wide security audit events."""

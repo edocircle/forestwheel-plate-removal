@@ -1025,6 +1025,33 @@ def test_admin_dashboard_overview_user_management_and_authorization(tmp_path: Pa
     assert client.get("/api/export/ANYCAR").status_code == 403
     assert client.post("/api/frame-config", json={"template_style": "glass_overlay"}).status_code == 403
 
+    # Admin updates subscription & issues/settles an invoice for user #2
+    client.post("/api/profile/login", json={"email": "admin@forestwheel.com", "password": "admin-pass"})
+    sub_resp = client.put(
+        "/api/admin/users/2/subscription",
+        json={"role": "pro", "billing_cycle": "monthly", "billing_status": "active"},
+    )
+    assert sub_resp.status_code == 200
+    assert sub_resp.json()["billing_cycle"] == "monthly"
+
+    inv_resp = client.post(
+        "/api/admin/invoices",
+        json={"user_id": 2, "plan_tier": "pro", "billing_cycle": "monthly"},
+    )
+    assert inv_resp.status_code == 200
+    inv = inv_resp.json()["invoice"]
+    assert inv["amount_sgd"] == 29.0
+    assert inv["status"] == "pending"
+
+    ov_bill = client.get("/api/admin/overview").json()
+    assert ov_bill["billing_summary"]["mrr_sgd"] == 29.0
+    assert ov_bill["billing_summary"]["pending_invoices_count"] == 1
+
+    paid_resp = client.put(f"/api/admin/invoices/{inv['id']}/status", json={"status": "paid"})
+    assert paid_resp.status_code == 200
+    assert paid_resp.json()["invoice"]["status"] == "paid"
+    assert client.get("/api/admin/overview").json()["billing_summary"]["pending_invoices_count"] == 0
+
     # Sign back in as Admin #1, verify vehicle thumbnail + hide/show + bulk delete
     client.post("/api/profile/login", json={"email": "admin@forestwheel.com", "password": "admin-pass"})
     ov2 = client.get("/api/admin/overview").json()

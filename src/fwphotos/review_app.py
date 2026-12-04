@@ -3468,6 +3468,28 @@ def create_review_app(
         except OSError:
             disk_total, disk_used, disk_free = 0, 0, 0
 
+        plans_cat = _get_plans_catalog()
+        invoices_list = auth_db.list_invoices(limit=100)
+        paid_accounts = sum(
+            1 for u in users_summary if str(u.get("role", "free")) in {"standard", "pro", "advanced"}
+        )
+        free_accounts = sum(
+            1 for u in users_summary if str(u.get("role", "free")) == "free"
+        )
+        mrr_sgd = 0.0
+        for u in users_summary:
+            r_key = str(u.get("role", "free"))
+            if r_key in {"standard", "pro", "advanced"}:
+                p_info = plans_cat.get(r_key, {})
+                cyc = str(u.get("billing_cycle") or "monthly")
+                if cyc == "annual":
+                    mrr_sgd += float(p_info.get("annual_sgd", 0)) / 12.0
+                else:
+                    mrr_sgd += float(p_info.get("monthly_sgd", 0))
+        plates_masked_month = sum(int(u.get("plates_used_month", 0)) for u in users_summary)
+        pending_invs = [inv for inv in invoices_list if str(inv.get("status")) == "pending"]
+        pending_invoices_sgd = sum(float(inv.get("amount_sgd", 0.0)) for inv in pending_invs)
+
         return JSONResponse(
             content={
                 "ok": True,
@@ -3497,6 +3519,16 @@ def create_review_app(
                 },
                 "users": users_summary,
                 "vehicles": vehicles_list,
+                "invoices": invoices_list,
+                "plans_catalog": plans_cat,
+                "billing_summary": {
+                    "paid_accounts": paid_accounts,
+                    "free_accounts": free_accounts,
+                    "mrr_sgd": round(mrr_sgd, 2),
+                    "plates_masked_month": plates_masked_month,
+                    "pending_invoices_count": len(pending_invs),
+                    "pending_invoices_sgd": round(pending_invoices_sgd, 2),
+                },
                 "audit_logs": auth_db.list_recent_audit_logs(limit=40),
                 "runtime_config": {
                     "storage_backend": "s3" if photo_storage.is_s3 else "local",
@@ -3712,6 +3744,96 @@ def create_review_app(
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return JSONResponse(content={"ok": True, "user_id": uid, "cleared": deleted})
+
+    @app.put("/api/admin/users/{uid}/subscription")
+    def api_admin_update_subscription(
+        uid: int,
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: update user subscription tier, billing cycle, and billing status."""
+        admin_user = _require_admin_user(request)
+        role = str(payload.get("role") or "").strip().lower()
+        billing_cycle = str(payload.get("billing_cycle") or "none").strip().lower()
+        billing_status = str(payload.get("billing_status") or "active").strip().lower()
+        try:
+            updated = auth_db.update_user_subscription(
+                user_id=uid,
+                role=role,
+                billing_cycle=billing_cycle,
+                billing_status=billing_status,
+                actor_email=str(admin_user["email"]),
+                ip_address=_client_ip(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(
+            content={
+                "ok": True,
+                "user_id": uid,
+                "role": updated["role"],
+                "billing_cycle": updated.get("billing_cycle", "none"),
+                "billing_status": updated.get("billing_status", "active"),
+            }
+        )
+
+    @app.post("/api/admin/invoices")
+    def api_admin_create_invoice(
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: generate and issue a billing invoice for a user account."""
+        admin_user = _require_admin_user(request)
+        try:
+            uid = int(payload.get("user_id", 0))
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail="Valid user_id is required.") from exc
+        plan_tier = str(payload.get("plan_tier") or "pro").strip().lower()
+        billing_cycle = str(payload.get("billing_cycle") or "monthly").strip().lower()
+        catalog = _get_plans_catalog()
+        pcfg = catalog.get(plan_tier)
+        if not pcfg or plan_tier == "free":
+            raise HTTPException(status_code=400, detail="Select Standard, Pro, or Advanced for invoicing.")
+        amount_sgd = (
+            float(pcfg.get("annual_sgd", 0))
+            if billing_cycle == "annual"
+            else float(pcfg.get("monthly_sgd", 0))
+        )
+        try:
+            inv = auth_db.create_invoice(
+                user_id=uid,
+                plan_tier=plan_tier,
+                billing_cycle=billing_cycle,
+                amount_sgd=amount_sgd,
+                actor_email=str(admin_user["email"]),
+                ip_address=_client_ip(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(content={"ok": True, "invoice": inv})
+
+    @app.put("/api/admin/invoices/{inv_id}/status")
+    def api_admin_update_invoice_status(
+        inv_id: int,
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: mark an invoice as paid, pending, or void."""
+        admin_user = _require_admin_user(request)
+        new_status = str(payload.get("status") or "").strip().lower()
+        try:
+            inv = auth_db.update_invoice_status(
+                invoice_id=inv_id,
+                status=new_status,
+                actor_email=str(admin_user["email"]),
+                ip_address=_client_ip(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(content={"ok": True, "invoice": inv})
 
     @app.get("/api/admin/media/{uid}/{car_id}/{filename}")
     def api_admin_vehicle_media(

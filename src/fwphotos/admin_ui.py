@@ -261,31 +261,100 @@ tailwind.config = {
     </section>
 
     <!-- =================================================================== -->
-    <!-- TAB 2: USER MANAGEMENT & LISTINGS                                   -->
+    <!-- TAB 2: USER & BILLING MANAGEMENT                                    -->
     <!-- =================================================================== -->
-    <section id="adm-sec-users" class="hidden space-y-4">
+    <section id="adm-sec-users" class="hidden space-y-6">
+      <!-- Top Action Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-[#0b1c30]">User &amp; Billing Management</h2>
+          <p class="text-xs text-slate-500">Manage Free and Paid accounts, assign pricing tiers, track monthly plate quotas, and generate dealership invoices.</p>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <span id="adm-users-feedback" class="text-xs font-semibold hidden"></span>
+          <button type="button" onclick="openTiersModal()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-border-grid text-xs font-semibold flex items-center gap-1.5 shadow-2xs">
+            <span class="material-symbols-outlined text-[16px]">tune</span>
+            <span>Tier Pricing</span>
+          </button>
+          <button type="button" onclick="openGenerateInvoiceModal()" class="px-3.5 py-2 rounded-xl bg-primary hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs">
+            <span class="material-symbols-outlined text-[16px]">receipt_long</span>
+            <span>Generate Invoice</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 4 Billing KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl border border-border-grid p-4 space-y-1">
+          <div class="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <span>Total Accounts</span>
+            <span class="material-symbols-outlined text-[18px] text-primary">group</span>
+          </div>
+          <div id="kpi-bill-total-accounts" class="text-2xl font-extrabold text-[#0b1c30]">0</div>
+          <div id="kpi-bill-accounts-sub" class="text-[11px] text-slate-500">0 Free · 0 Paid</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-border-grid p-4 space-y-1">
+          <div class="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <span>Monthly Recurring Revenue</span>
+            <span class="material-symbols-outlined text-[18px] text-emerald-600">payments</span>
+          </div>
+          <div id="kpi-bill-mrr" class="text-2xl font-extrabold text-[#0b1c30]">$0</div>
+          <div id="kpi-bill-mrr-sub" class="text-[11px] text-slate-500">SGD (~$0 USD)</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-border-grid p-4 space-y-1">
+          <div class="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <span>Plates Masked (Month)</span>
+            <span class="material-symbols-outlined text-[18px] text-cyan-600">directions_car</span>
+          </div>
+          <div id="kpi-bill-plates" class="text-2xl font-extrabold text-[#0b1c30]">0</div>
+          <div class="text-[11px] text-slate-500">Distinct plate groups this month</div>
+        </div>
+        <div class="bg-white rounded-2xl border border-border-grid p-4 space-y-1">
+          <div class="flex items-center justify-between text-xs text-slate-500 font-semibold">
+            <span>Pending Invoices</span>
+            <span class="material-symbols-outlined text-[18px] text-amber-600">pending_actions</span>
+          </div>
+          <div id="kpi-bill-pending-count" class="text-2xl font-extrabold text-[#0b1c30]">0</div>
+          <div id="kpi-bill-pending-sub" class="text-[11px] text-slate-500">$0.00 SGD due</div>
+        </div>
+      </div>
+
+      <!-- User Directory -->
       <div class="bg-white rounded-2xl border border-border-grid overflow-hidden">
         <div class="px-5 py-4 border-b border-border-grid flex flex-wrap items-center justify-between gap-3">
-          <div class="flex items-center gap-3">
-            <h2 class="text-sm font-bold">Registered Accounts &amp; Listings</h2>
-            <span id="adm-users-feedback" class="text-xs font-semibold hidden"></span>
+          <div>
+            <h3 class="text-sm font-bold text-[#0b1c30]">User Directory</h3>
+            <p class="text-[11px] text-slate-500">Filter by paid or free status, update tier quotas, or issue a billing invoice.</p>
           </div>
-          <input id="adm-user-search" type="text" oninput="renderAdminUsers()" placeholder="Filter by email..."
-                 class="px-3.5 py-1.5 rounded-xl bg-slate-50 border border-border-grid text-xs w-60 focus:outline-none focus:border-primary"/>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-xl border border-border-grid">
+              <button type="button" id="adm-uf-all" onclick="setUserBillingFilter('all')" class="px-3 py-1 rounded-lg text-[11px] font-bold bg-white text-primary shadow-2xs">All Users</button>
+              <button type="button" id="adm-uf-paid" onclick="setUserBillingFilter('paid')" class="px-3 py-1 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900">Paid</button>
+              <button type="button" id="adm-uf-free" onclick="setUserBillingFilter('free')" class="px-3 py-1 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900">Free</button>
+            </div>
+            <select id="adm-user-tier-filter" onchange="renderAdminUsers()" class="px-3 py-1.5 rounded-xl bg-slate-50 border border-border-grid text-xs font-semibold">
+              <option value="all">All Tiers</option>
+              <option value="free">Free ($0)</option>
+              <option value="standard">Standard ($12/mo)</option>
+              <option value="pro">Pro ($29/mo)</option>
+              <option value="advanced">Advanced ($79/mo)</option>
+              <option value="admin">Admin</option>
+            </select>
+            <input id="adm-user-search" type="text" oninput="renderAdminUsers()" placeholder="Filter by email..."
+                   class="px-3.5 py-1.5 rounded-xl bg-slate-50 border border-border-grid text-xs w-52 focus:outline-none focus:border-primary"/>
+          </div>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
             <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[11px]">
               <tr>
                 <th class="px-4 py-3">ID</th>
-                <th class="px-4 py-3">Account Email</th>
-                <th class="px-4 py-3">Role &amp; Access</th>
-                <th class="px-4 py-3">Auth Provider</th>
-                <th class="px-4 py-3">Cars</th>
-                <th class="px-4 py-3">Images</th>
-                <th class="px-4 py-3">Storage</th>
-                <th class="px-4 py-3">Active Sessions</th>
-                <th class="px-4 py-3">Last Login</th>
+                <th class="px-4 py-3">User &amp; Dealership</th>
+                <th class="px-4 py-3">Plan Tier</th>
+                <th class="px-4 py-3">Billing</th>
+                <th class="px-4 py-3">Plate Quota (Mo)</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3">Last Invoice</th>
                 <th class="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -293,6 +362,37 @@ tailwind.config = {
           </table>
         </div>
       </div>
+
+      <!-- Generated Invoices Ledger -->
+      <div class="bg-white rounded-2xl border border-border-grid overflow-hidden">
+        <div class="px-5 py-4 border-b border-border-grid flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-bold text-[#0b1c30]">Generated Invoices</h3>
+            <p class="text-[11px] text-slate-500">Track issued invoices across Standard, Pro, and Advanced subscriptions.</p>
+          </div>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
+            <span class="material-symbols-outlined text-[15px]">verified</span>
+            <span>SGD Ledger Synced</span>
+          </span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[11px]">
+              <tr>
+                <th class="px-4 py-3">Invoice ID</th>
+                <th class="px-4 py-3">Account / Dealership</th>
+                <th class="px-4 py-3">Plan &amp; Cycle</th>
+                <th class="px-4 py-3">Amount (SGD)</th>
+                <th class="px-4 py-3">Issued Date</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="adm-invoices-tbody" class="divide-y divide-border-grid"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
     </section>
 
     <!-- =================================================================== -->
@@ -486,6 +586,137 @@ tailwind.config = {
   </main>
 </div>
 
+<!-- Modal: Manage User & Subscription -->
+<div id="adm-manage-sub-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-border-grid">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="text-base font-bold text-[#0b1c30]">Manage User &amp; Subscription</h3>
+        <p id="sub-modal-email" class="text-xs text-slate-500 mt-0.5"></p>
+      </div>
+      <button type="button" onclick="closeModal('adm-manage-sub-modal')" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center">
+        <span class="material-symbols-outlined text-[18px]">close</span>
+      </button>
+    </div>
+    <input type="hidden" id="sub-modal-uid"/>
+    <div class="space-y-3 text-xs">
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Subscription Tier</label>
+        <select id="sub-modal-tier" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid font-semibold">
+          <option value="free">Free — $0/mo (1 plate/mo, 3 photos)</option>
+          <option value="standard">Standard — $12/mo or $120/yr (10 plates/mo, 9 photos)</option>
+          <option value="pro">Pro (Hero Tier) — $29/mo or $290/yr (50 plates/mo, 15 photos)</option>
+          <option value="advanced">Advanced — $79/mo or $790/yr (Unlimited, 3–5 seats)</option>
+          <option value="admin">Admin (Unlimited)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Billing Cycle</label>
+        <select id="sub-modal-cycle" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid font-semibold">
+          <option value="none">None (Free / Admin)</option>
+          <option value="monthly">Monthly</option>
+          <option value="annual">Annual (2 Months Free)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Account Status</label>
+        <select id="sub-modal-status" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid font-semibold">
+          <option value="active">Active</option>
+          <option value="past_due">Past Due</option>
+          <option value="suspended">Suspended</option>
+        </select>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" onclick="closeModal('adm-manage-sub-modal')" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Cancel</button>
+      <button type="button" onclick="saveManageSubModal()" class="px-4 py-2 rounded-xl bg-primary hover:bg-blue-700 text-white text-xs font-semibold">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Generate Dealership Invoice -->
+<div id="adm-invoice-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-border-grid">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="text-base font-bold text-[#0b1c30]">Generate Dealership Invoice</h3>
+        <p class="text-xs text-slate-500 mt-0.5">Create and issue an itemized Forest Wheel billing invoice.</p>
+      </div>
+      <button type="button" onclick="closeModal('adm-invoice-modal')" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center">
+        <span class="material-symbols-outlined text-[18px]">close</span>
+      </button>
+    </div>
+    <div class="space-y-3 text-xs">
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Bill To Account</label>
+        <select id="inv-modal-uid" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid font-semibold"></select>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Plan Tier</label>
+        <select id="inv-modal-tier" onchange="updateInvoicePreview()" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid font-semibold">
+          <option value="standard">Standard ($12/mo · $120/yr)</option>
+          <option value="pro" selected>Pro (Hero Tier) ($29/mo · $290/yr)</option>
+          <option value="advanced">Advanced ($79/mo · $790/yr)</option>
+        </select>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Billing Cycle</label>
+        <select id="inv-modal-cycle" onchange="updateInvoicePreview()" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid font-semibold">
+          <option value="monthly">Monthly</option>
+          <option value="annual">Annual (2 Months Free)</option>
+        </select>
+      </div>
+      <div class="p-3.5 rounded-xl bg-slate-50 border border-border-grid flex items-center justify-between">
+        <div>
+          <div id="inv-preview-line" class="font-bold text-[#0b1c30]">Forest Wheel Pro — Monthly</div>
+          <div class="text-[11px] text-slate-500">Due in 14 days</div>
+        </div>
+        <div id="inv-preview-amt" class="text-lg font-extrabold text-primary">S$29.00</div>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" onclick="closeModal('adm-invoice-modal')" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Cancel</button>
+      <button type="button" onclick="submitGenerateInvoice()" class="px-4 py-2 rounded-xl bg-primary hover:bg-blue-700 text-white text-xs font-semibold">Issue Invoice</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Active Monetization Tiers -->
+<div id="adm-tiers-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-xl border border-border-grid">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="text-base font-bold text-[#0b1c30]">Active Monetization Tiers</h3>
+        <p class="text-xs text-slate-500 mt-0.5">Synced with the public Forest Wheel pricing page.</p>
+      </div>
+      <button type="button" onclick="closeModal('adm-tiers-modal')" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center">
+        <span class="material-symbols-outlined text-[18px]">close</span>
+      </button>
+    </div>
+    <div class="space-y-2.5 text-xs">
+      <div class="p-3 rounded-xl bg-slate-50 border border-border-grid flex justify-between items-center">
+        <div><div class="font-bold">Free · $0</div><div class="text-slate-500">1 plate/mo · 3 photos/plate · Blur only</div></div>
+        <span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">FREE</span>
+      </div>
+      <div class="p-3 rounded-xl bg-sky-50 border border-sky-200 flex justify-between items-center">
+        <div><div class="font-bold">Standard · $12/mo ($120/yr)</div><div class="text-slate-600">10 plates/mo · 9 photos/plate · Clean frames</div></div>
+        <span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">STANDARD</span>
+      </div>
+      <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 flex justify-between items-center">
+        <div><div class="font-bold">Pro (Hero) · $29/mo ($290/yr)</div><div class="text-slate-600">50 plates/mo · 15 photos/plate · Logo + ZIP</div></div>
+        <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">PRO</span>
+      </div>
+      <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex justify-between items-center">
+        <div><div class="font-bold">Advanced · $79/mo ($790/yr)</div><div class="text-slate-600">Unlimited · Custom templates · 3–5 seats</div></div>
+        <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">ADVANCED</span>
+      </div>
+    </div>
+    <div class="flex justify-end pt-1">
+      <button type="button" onclick="closeModal('adm-tiers-modal')" class="px-4 py-2 rounded-xl bg-primary text-white text-xs font-semibold">Done</button>
+    </div>
+  </div>
+</div>
+
 <script>
   let adminData = null;
   let activeAdminTab = 'overview';
@@ -599,50 +830,136 @@ tailwind.config = {
     advanced: 'bg-emerald-100 text-emerald-800'
   };
 
+  let userBillingFilter = 'all';
+
+  function setUserBillingFilter(mode) {
+    userBillingFilter = mode;
+    ['all', 'paid', 'free'].forEach(k => {
+      const btn = document.getElementById('adm-uf-' + k);
+      if (!btn) return;
+      btn.className = k === mode
+        ? 'px-3 py-1 rounded-lg text-[11px] font-bold bg-white text-primary shadow-2xs'
+        : 'px-3 py-1 rounded-lg text-[11px] font-semibold text-slate-600 hover:text-slate-900';
+    });
+    renderAdminUsers();
+  }
+
+  function renderAdminBillingKpis() {
+    const bs = adminData.billing_summary || {};
+    const users = adminData.users || [];
+    const totalEl = document.getElementById('kpi-bill-total-accounts');
+    const subEl = document.getElementById('kpi-bill-accounts-sub');
+    const mrrEl = document.getElementById('kpi-bill-mrr');
+    const mrrSubEl = document.getElementById('kpi-bill-mrr-sub');
+    const platesEl = document.getElementById('kpi-bill-plates');
+    const pendEl = document.getElementById('kpi-bill-pending-count');
+    const pendSubEl = document.getElementById('kpi-bill-pending-sub');
+    if (totalEl) totalEl.textContent = String(users.length);
+    if (subEl) subEl.textContent = `${bs.free_accounts || 0} Free · ${bs.paid_accounts || 0} Paid`;
+    const mrr = Number(bs.mrr_sgd || 0);
+    if (mrrEl) mrrEl.textContent = `$${mrr.toLocaleString()}`;
+    if (mrrSubEl) mrrSubEl.textContent = `SGD (~$${Math.round(mrr * 0.75).toLocaleString()} USD)`;
+    if (platesEl) platesEl.textContent = String(bs.plates_masked_month || 0);
+    if (pendEl) pendEl.textContent = String(bs.pending_invoices_count || 0);
+    if (pendSubEl) pendSubEl.textContent = `$${Number(bs.pending_invoices_sgd || 0).toFixed(2)} SGD due`;
+  }
+
   function renderAdminUsers() {
+    renderAdminBillingKpis();
+    renderAdminInvoices();
     const q = (document.getElementById('adm-user-search')?.value || '').trim().toLowerCase();
-    const list = (adminData.users || []).filter(u => !q || u.email.toLowerCase().includes(q));
+    const tierF = document.getElementById('adm-user-tier-filter')?.value || 'all';
+    const plansCat = adminData.plans_catalog || {};
+    const list = (adminData.users || []).filter(u => {
+      const r = u.role || (u.id === 1 ? 'admin' : 'free');
+      if (q && !u.email.toLowerCase().includes(q)) return false;
+      if (tierF !== 'all' && r !== tierF) return false;
+      if (userBillingFilter === 'paid' && !['standard', 'pro', 'advanced'].includes(r)) return false;
+      if (userBillingFilter === 'free' && r !== 'free') return false;
+      return true;
+    });
+
     document.getElementById('adm-users-tbody').innerHTML = list.map(u => {
       const roleVal = u.role || (u.id === 1 ? 'admin' : 'free');
       const roleCls = ROLE_BADGES[roleVal] || ROLE_BADGES.free;
       const usedMo = Number(u.plates_used_month || 0);
+      const pInfo = plansCat[roleVal] || {};
+      const limitMo = roleVal === 'admin' ? 0 : Number(pInfo.plates_per_month || (roleVal === 'free' ? 1 : 0));
+      const quotaPct = limitMo > 0 ? Math.min(100, Math.round((usedMo / limitMo) * 100)) : 0;
+      const quotaLabel = limitMo > 0 ? `${usedMo} / ${limitMo}` : `${usedMo} / Unlimited`;
+      const cycle = (u.billing_cycle || 'none');
+      const cycleLabel = cycle === 'annual' ? 'Annual' : (cycle === 'monthly' ? 'Monthly' : 'None');
+      const bStatus = u.billing_status || 'active';
+      const statusBadge = u.is_active === false
+        ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Pending OTP</span>'
+        : bStatus === 'suspended'
+        ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">Suspended</span>'
+        : bStatus === 'past_due'
+        ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Past Due</span>'
+        : '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">Active</span>';
+      const lastInv = u.last_invoice_no
+        ? `<span class="font-mono text-[11px] font-semibold">${u.last_invoice_no}</span> <span class="text-[10px] text-slate-500">(${u.last_invoice_status})</span>`
+        : '<span class="text-slate-400">—</span>';
+
       return `
       <tr>
         <td class="px-4 py-3 font-mono text-slate-500">#${u.id}</td>
-        <td class="px-4 py-3 font-semibold">
-          ${u.email}
-          ${u.is_active === false ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px]">Pending OTP</span>' : ''}
+        <td class="px-4 py-3">
+          <div class="font-semibold text-[#0b1c30]">${u.email}</div>
+          <div class="text-[10px] text-slate-500 uppercase">${u.auth_provider} · ${u.cars_count} cars · ${u.images_count} imgs · ${fmtBytes(u.storage_bytes)}</div>
         </td>
         <td class="px-4 py-3">
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${roleCls}">${u.role_label || roleVal}</span>
-            <select onchange="updateAdminUserRole(${u.id}, this.value)" ${u.id === 1 ? 'disabled title="Primary Admin #1 cannot be downgraded"' : ''}
-                    class="px-2 py-1 rounded-lg bg-slate-50 border border-border-grid text-[11px] font-semibold disabled:opacity-50">
-              <option value="admin" ${roleVal === 'admin' ? 'selected' : ''}>Admin</option>
-              <option value="free" ${roleVal === 'free' ? 'selected' : ''}>Free</option>
-              <option value="standard" ${roleVal === 'standard' ? 'selected' : ''}>Standard</option>
-              <option value="pro" ${roleVal === 'pro' ? 'selected' : ''}>Pro</option>
-              <option value="advanced" ${roleVal === 'advanced' ? 'selected' : ''}>Advanced</option>
-            </select>
-            ${u.id !== 1 ? `<span class="text-[10px] text-slate-500 font-medium">${usedMo} mo</span>` : ''}
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${roleCls}">${u.role_label || roleVal}</span>
+        </td>
+        <td class="px-4 py-3 text-slate-600 font-medium">${cycleLabel}</td>
+        <td class="px-4 py-3">
+          <div class="w-28 space-y-1">
+            <div class="flex justify-between text-[10px] font-semibold text-slate-600"><span>${quotaLabel}</span></div>
+            ${limitMo > 0 ? `<div class="h-1.5 rounded-full bg-slate-100 overflow-hidden"><div class="h-full ${quotaPct >= 100 ? 'bg-rose-500' : 'bg-primary'}" style="width:${quotaPct}%"></div></div>` : ''}
           </div>
         </td>
-        <td class="px-4 py-3 uppercase text-[10px] font-bold">${u.auth_provider}</td>
-        <td class="px-4 py-3">${u.cars_count}</td>
-        <td class="px-4 py-3">${u.images_count}</td>
-        <td class="px-4 py-3">${fmtBytes(u.storage_bytes)}</td>
-        <td class="px-4 py-3">${u.active_sessions}</td>
-        <td class="px-4 py-3 text-slate-500">${(u.last_login_at || '—').slice(0, 19).replace('T', ' ')}</td>
-        <td class="px-4 py-3 text-right space-x-2">
+        <td class="px-4 py-3">${statusBadge}</td>
+        <td class="px-4 py-3">${lastInv}</td>
+        <td class="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+          <button type="button" onclick="openManageSubModal(${u.id})" class="text-primary font-semibold hover:underline">Manage</button>
+          ${u.id !== 1 ? `<button type="button" onclick="openGenerateInvoiceModal(${u.id})" class="text-emerald-700 font-semibold hover:underline">Invoice</button>` : ''}
           ${u.is_active === false ? `<button type="button" onclick="resendAdminUserOtp(${u.id})" class="text-amber-700 font-semibold hover:underline">Resend OTP</button>` : ''}
           ${u.is_active === false ? `<button type="button" onclick="activateAdminUser(${u.id})" class="text-emerald-700 font-semibold hover:underline">Activate</button>` : ''}
           ${u.id !== 1 ? `<button type="button" onclick="resetAdminUserUsage(${u.id}, '${u.email}')" class="text-slate-600 font-semibold hover:underline">Reset Usage</button>` : ''}
-          <button type="button" onclick="revokeUserSessions(${u.id})" class="text-primary font-semibold hover:underline">Revoke Sessions</button>
+          <button type="button" onclick="revokeUserSessions(${u.id})" class="text-slate-600 font-semibold hover:underline">Revoke</button>
           ${u.id !== 1 ? `<button type="button" onclick="deleteAdminUser(${u.id}, '${u.email}')" class="text-rose-600 font-semibold hover:underline">Delete</button>` : ''}
         </td>
       </tr>
     `;
-    }).join('');
+    }).join('') || '<tr><td colspan="8" class="px-4 py-6 text-center text-slate-400">No matching accounts.</td></tr>';
+  }
+
+  function renderAdminInvoices() {
+    const tbody = document.getElementById('adm-invoices-tbody');
+    if (!tbody) return;
+    const invs = adminData.invoices || [];
+    tbody.innerHTML = invs.map(inv => {
+      const st = inv.status || 'pending';
+      const stCls = st === 'paid'
+        ? 'bg-emerald-100 text-emerald-700'
+        : st === 'void'
+        ? 'bg-slate-100 text-slate-500'
+        : 'bg-amber-100 text-amber-800';
+      return `
+      <tr>
+        <td class="px-4 py-3 font-mono font-semibold text-[#0b1c30]">${inv.invoice_no}</td>
+        <td class="px-4 py-3 font-medium">${inv.email}</td>
+        <td class="px-4 py-3 capitalize">${inv.plan_tier} · ${inv.billing_cycle}</td>
+        <td class="px-4 py-3 font-bold">S$${Number(inv.amount_sgd || 0).toFixed(2)}</td>
+        <td class="px-4 py-3 text-slate-500">${(inv.issued_at || '').slice(0, 10)}</td>
+        <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${stCls}">${st}</span></td>
+        <td class="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+          ${st === 'pending' ? `<button type="button" onclick="updateInvoiceStatus(${inv.id}, 'paid')" class="text-emerald-700 font-semibold hover:underline">Mark Paid</button>` : ''}
+          ${st !== 'void' ? `<button type="button" onclick="updateInvoiceStatus(${inv.id}, 'void')" class="text-rose-600 font-semibold hover:underline">Void</button>` : ''}
+        </td>
+      </tr>
+      `;
+    }).join('') || '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">No invoices generated yet. Click "Generate Invoice" to issue one.</td></tr>';
   }
 
   let vehicleViewMode = 'gallery';
@@ -1040,6 +1357,106 @@ tailwind.config = {
     fb.className = res.ok ? 'text-xs font-semibold text-emerald-700' : 'text-xs font-semibold text-rose-600';
     fb.classList.remove('hidden');
     if (res.ok) await loadAdminDashboard();
+  }
+
+  function closeModal(id) {
+    document.getElementById(id)?.classList.add('hidden');
+  }
+
+  function openTiersModal() {
+    document.getElementById('adm-tiers-modal')?.classList.remove('hidden');
+  }
+
+  function openManageSubModal(uid) {
+    const u = (adminData?.users || []).find(x => x.id === uid);
+    if (!u) return;
+    document.getElementById('sub-modal-uid').value = String(uid);
+    document.getElementById('sub-modal-email').textContent = `#${u.id} · ${u.email}`;
+    const tierEl = document.getElementById('sub-modal-tier');
+    tierEl.value = u.role || (u.id === 1 ? 'admin' : 'free');
+    tierEl.disabled = (u.id === 1);
+    document.getElementById('sub-modal-cycle').value = u.billing_cycle || 'none';
+    document.getElementById('sub-modal-status').value = u.billing_status || 'active';
+    document.getElementById('adm-manage-sub-modal')?.classList.remove('hidden');
+  }
+
+  async function saveManageSubModal() {
+    const uid = Number(document.getElementById('sub-modal-uid').value);
+    const role = document.getElementById('sub-modal-tier').value;
+    const billing_cycle = document.getElementById('sub-modal-cycle').value;
+    const billing_status = document.getElementById('sub-modal-status').value;
+    const res = await fetch(`/api/admin/users/${uid}/subscription`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ role, billing_cycle, billing_status })
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.detail || 'Could not update subscription.');
+      return;
+    }
+    closeModal('adm-manage-sub-modal');
+    await loadAdminDashboard();
+  }
+
+  function openGenerateInvoiceModal(preselectedUid = null) {
+    const sel = document.getElementById('inv-modal-uid');
+    const nonAdmins = (adminData?.users || []).filter(u => u.id !== 1);
+    if (nonAdmins.length === 0) {
+      alert('No non-admin user accounts available to invoice.');
+      return;
+    }
+    sel.innerHTML = nonAdmins.map(u => `<option value="${u.id}">#${u.id} · ${u.email}</option>`).join('');
+    if (preselectedUid) sel.value = String(preselectedUid);
+    updateInvoicePreview();
+    document.getElementById('adm-invoice-modal')?.classList.remove('hidden');
+  }
+
+  function updateInvoicePreview() {
+    const tier = document.getElementById('inv-modal-tier').value;
+    const cycle = document.getElementById('inv-modal-cycle').value;
+    const cat = (adminData && adminData.plans_catalog) || {};
+    const p = cat[tier] || {};
+    const amt = cycle === 'annual' ? Number(p.annual_sgd || 0) : Number(p.monthly_sgd || 0);
+    const tierLbl = p.label || tier.toUpperCase();
+    const cycLbl = cycle === 'annual' ? 'Annual' : 'Monthly';
+    document.getElementById('inv-preview-line').textContent = `Forest Wheel ${tierLbl} — ${cycLbl}`;
+    document.getElementById('inv-preview-amt').textContent = `S$${amt.toFixed(2)}`;
+  }
+
+  async function submitGenerateInvoice() {
+    const user_id = Number(document.getElementById('inv-modal-uid').value);
+    const plan_tier = document.getElementById('inv-modal-tier').value;
+    const billing_cycle = document.getElementById('inv-modal-cycle').value;
+    const res = await fetch('/api/admin/invoices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ user_id, plan_tier, billing_cycle })
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.detail || 'Could not issue invoice.');
+      return;
+    }
+    closeModal('adm-invoice-modal');
+    await loadAdminDashboard();
+  }
+
+  async function updateInvoiceStatus(invId, status) {
+    const res = await fetch(`/api/admin/invoices/${invId}/status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ status })
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.detail || 'Could not update invoice status.');
+      return;
+    }
+    await loadAdminDashboard();
   }
 
   window.addEventListener('DOMContentLoaded', loadAdminDashboard);
