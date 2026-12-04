@@ -1141,12 +1141,12 @@ tailwind.config = {
       </div>
     </div>
   </div>
-  </section>
+</main>
 
   <!-- ======================================================================= -->
   <!-- SCREEN 5: MONETIZATION & PRICING                                        -->
   <!-- ======================================================================= -->
-  <section id="screen-pricing" class="hidden space-y-8">
+<main id="screen-pricing" class="hidden max-w-7xl mx-auto px-4 sm:px-8 pt-6 sm:pt-10 space-y-8">
     <!-- Hero Header + Current Plan Pill + Billing Toggle -->
     <div class="text-center max-w-3xl mx-auto space-y-4">
       <div id="pricing-current-banner" class="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-full bg-primary-fixed text-primary text-xs font-semibold">
@@ -1344,7 +1344,6 @@ tailwind.config = {
         </table>
       </div>
     </div>
-  </section>
 </main>
 
 <!-- ========================================================================= -->
