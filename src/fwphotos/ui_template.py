@@ -1381,7 +1381,7 @@ tailwind.config = {
           <button type="button" onclick="setModalCompareMode('before')" id="modal-btn-before" class="px-3.5 py-1 rounded-full text-xs font-semibold text-on-surface-variant">Original (Before)</button>
         </div>
 
-        <button type="button" onclick="downloadCarZip(activeModalCarId, event)" class="px-3 py-1.5 rounded-full bg-primary-fixed hover:bg-primary hover:text-white text-primary text-xs font-semibold flex items-center gap-1 transition-colors">
+        <button type="button" id="modal-btn-download-zip" onclick="downloadCarZip(activeModalCarId, event)" class="px-3 py-1.5 rounded-full bg-primary-fixed hover:bg-primary hover:text-white text-primary text-xs font-semibold flex items-center gap-1 transition-colors">
           <span class="material-symbols-outlined text-[16px]">download</span>
           <span>Download ZIP</span>
         </button>
@@ -2052,13 +2052,62 @@ tailwind.config = {
     return `/api/export/${encodeURIComponent(carId)}?${params.toString()}`;
   }
 
-  function downloadCarZip(carId, ev) {
+  function showGalleryToast(msg, isError = false) {
+    let el = document.getElementById('fw-gallery-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'fw-gallery-toast';
+      el.className = 'fixed bottom-6 right-6 z-[120] max-w-sm px-4 py-3 rounded-2xl shadow-lg text-xs font-semibold transition-opacity duration-200 pointer-events-none';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.className = `fixed bottom-6 right-6 z-[120] max-w-sm px-4 py-3 rounded-2xl shadow-lg text-xs font-semibold transition-opacity duration-200 pointer-events-none ${
+      isError ? 'bg-error text-white' : 'bg-on-surface text-white'
+    }`;
+    el.style.opacity = '1';
+    clearTimeout(window._fwGalleryToastTimer);
+    window._fwGalleryToastTimer = setTimeout(() => {
+      el.style.opacity = '0';
+    }, 4000);
+  }
+
+  async function downloadCarZip(carId, ev) {
     if (ev) {
       ev.stopPropagation();
       ev.preventDefault();
     }
     if (!carId) return;
-    window.location.href = getCarExportZipUrl(carId);
+    const readyPhotos = (appState.cars_output && appState.cars_output[carId]) || [];
+    if (readyPhotos.length === 0) {
+      showGalleryToast('No processed/approved images ready to export for this car yet. Approve or cover plates in Review first.', true);
+      return;
+    }
+    try {
+      const res = await fetch(getCarExportZipUrl(carId), { credentials: 'same-origin' });
+      if (!res.ok) {
+        let msg = 'Failed to export ZIP.';
+        try {
+          const data = await res.json();
+          if (data && data.detail) msg = data.detail;
+        } catch (_e) {}
+        showGalleryToast(msg, true);
+        return;
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const match = cd.match(/filename="([^"]+)"/i);
+      const filename = match ? match[1] : `${carId}_export.zip`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (_err) {
+      showGalleryToast('Network error while exporting ZIP.', true);
+    }
   }
 
   function openPhotoFullWindow(carId, filename, status, compareMode, ev) {
@@ -2192,10 +2241,12 @@ tailwind.config = {
                 <span class="material-symbols-outlined text-[16px]">crop_free</span>
                 <span>Frame Studio</span>
               </button>
-              <a href="${getCarExportZipUrl(cid)}" onclick="downloadCarZip('${cid}', event)" class="text-on-surface-variant hover:text-primary flex items-center gap-1">
+              <button type="button" onclick="downloadCarZip('${cid}', event)"
+                      title="${readyCount > 0 ? 'Download processed photos as ZIP' : 'Approve or cover plates first to export ZIP'}"
+                      class="${readyCount > 0 ? 'text-on-surface-variant hover:text-primary' : 'text-on-surface-variant/45 cursor-not-allowed'} flex items-center gap-1">
                 <span class="material-symbols-outlined text-[16px]">download</span>
                 <span>ZIP</span>
-              </a>
+              </button>
             </div>
           </div>
         </div>
@@ -2308,6 +2359,16 @@ tailwind.config = {
     if (meta.car_specs) subParts.push(meta.car_specs);
     if (meta.car_price) subParts.push(meta.car_price);
     document.getElementById('modal-car-count').textContent = subParts.join(' • ');
+
+    const zipBtn = document.getElementById('modal-btn-download-zip');
+    if (zipBtn) {
+      const readyCount = photos.filter(p => p.status === 'ready').length;
+      zipBtn.classList.toggle('opacity-45', readyCount === 0);
+      zipBtn.classList.toggle('cursor-not-allowed', readyCount === 0);
+      zipBtn.title = readyCount > 0
+        ? 'Download processed photos as ZIP'
+        : 'Approve or cover plates first to export ZIP';
+    }
 
     const grid = document.getElementById('modal-photos-grid');
     if (photos.length === 0) {
