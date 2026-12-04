@@ -2071,7 +2071,7 @@ tailwind.config = {
     }, 4000);
   }
 
-  async function downloadCarZip(carId, ev) {
+  function downloadCarZip(carId, ev) {
     if (ev) {
       ev.stopPropagation();
       ev.preventDefault();
@@ -2082,32 +2082,13 @@ tailwind.config = {
       showGalleryToast('No processed/approved images ready to export for this car yet. Approve or cover plates in Review first.', true);
       return;
     }
-    try {
-      const res = await fetch(getCarExportZipUrl(carId), { credentials: 'same-origin' });
-      if (!res.ok) {
-        let msg = 'Failed to export ZIP.';
-        try {
-          const data = await res.json();
-          if (data && data.detail) msg = data.detail;
-        } catch (_e) {}
-        showGalleryToast(msg, true);
-        return;
-      }
-      const blob = await res.blob();
-      const cd = res.headers.get('Content-Disposition') || '';
-      const match = cd.match(/filename="([^"]+)"/i);
-      const filename = match ? match[1] : `${carId}_export.zip`;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (_err) {
-      showGalleryToast('Network error while exporting ZIP.', true);
-    }
+    showGalleryToast(`Preparing ZIP (${readyPhotos.length} photo${readyPhotos.length === 1 ? '' : 's'})…`, false);
+    const a = document.createElement('a');
+    a.href = getCarExportZipUrl(carId);
+    a.download = `${carId}_export.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   }
 
   function openPhotoFullWindow(carId, filename, status, compareMode, ev) {
