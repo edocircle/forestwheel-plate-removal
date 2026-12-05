@@ -1147,6 +1147,21 @@ tailwind.config = {
   <!-- SCREEN 5: MONETIZATION & PRICING                                        -->
   <!-- ======================================================================= -->
 <main id="screen-pricing" class="hidden max-w-7xl mx-auto px-4 sm:px-8 pt-6 sm:pt-10 space-y-8">
+    <!-- Live Campaign / Promo Banner (Synced with Admin Pricing & Promotions) -->
+    <div id="pricing-promo-banner" class="hidden max-w-4xl mx-auto rounded-2xl bg-gradient-to-r from-primary to-blue-700 text-white px-5 py-3.5 shadow-md flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="material-symbols-outlined text-[22px] text-amber-300">local_offer</span>
+        <div>
+          <div class="text-xs sm:text-sm font-extrabold flex items-center gap-2">
+            <span id="pricing-promo-title">Year-End Drive</span>
+            <span id="pricing-promo-ends" class="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-bold">Ends Dec 31, 2026</span>
+          </div>
+          <p id="pricing-promo-sub" class="text-[11px] sm:text-xs text-white/90"></p>
+        </div>
+      </div>
+      <div id="pricing-promo-codes" class="flex flex-wrap items-center gap-1.5"></div>
+    </div>
+
     <!-- Hero Header + Current Plan Pill + Billing Toggle -->
     <div class="text-center max-w-3xl mx-auto space-y-4">
       <div id="pricing-current-banner" class="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-full bg-primary-fixed text-primary text-xs font-semibold">
@@ -1183,8 +1198,8 @@ tailwind.config = {
           </div>
           <p class="text-[11px] text-on-surface-variant mb-5">No credit card required</p>
           <ul class="space-y-2.5 text-xs text-on-surface">
-            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong>1</strong> plate number / month</span></li>
-            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong>3</strong> photos per plate</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong data-limit-plates="free">1</strong> plate number / month</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong data-limit-photos="free">3</strong> photos per plate</span></li>
             <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Basic plate cover / blur only (No frames)</span></li>
             <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-sky-600 shrink-0">water_drop</span><span>Subtle &ldquo;Edited with Forest Wheel&rdquo; corner watermark (optional)</span></li>
           </ul>
@@ -1206,8 +1221,8 @@ tailwind.config = {
           </div>
           <p class="text-[11px] text-on-surface-variant mb-5" data-price-usd="standard">(~$9 USD)</p>
           <ul class="space-y-2.5 text-xs text-on-surface">
-            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong>10</strong> plate numbers / month</span></li>
-            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong>9</strong> photos per plate</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong data-limit-plates="standard">10</strong> plate numbers / month</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong data-limit-photos="standard">9</strong> photos per plate</span></li>
             <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Standard clean frames unlocked</span></li>
             <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>No watermark</span></li>
           </ul>
@@ -1221,7 +1236,7 @@ tailwind.config = {
           <div class="flex items-center justify-between gap-2 mb-1">
             <div class="flex items-center gap-2">
               <h3 class="text-lg font-extrabold text-on-surface">Pro</h3>
-              <span class="px-2 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold uppercase">Hero Tier</span>
+              <span data-hero-pill="pro" class="px-2 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold uppercase">Hero Tier</span>
             </div>
             <span data-plan-badge="pro" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">Current Plan</span>
           </div>
@@ -1232,8 +1247,8 @@ tailwind.config = {
           </div>
           <p class="text-[11px] text-on-surface-variant mb-5" data-price-usd="pro">(~$22 USD)</p>
           <ul class="space-y-2.5 text-xs text-on-surface">
-            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong>50</strong> plate numbers / month</span></li>
-            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong>15</strong> photos per plate</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong data-limit-plates="pro">50</strong> plate numbers / month</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong data-limit-photos="pro">15</strong> photos per plate</span></li>
             <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>All Pro Frames + Custom Dealership Logo upload</span></li>
             <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Batch download (ZIP per car)</span></li>
           </ul>
@@ -1258,9 +1273,9 @@ tailwind.config = {
           </div>
           <p class="text-[11px] text-on-surface-variant mb-5" data-price-usd="advanced">(~$59 USD)</p>
           <ul class="space-y-2.5 text-xs text-on-surface">
-            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong>Unlimited</strong> plate numbers &amp; photos</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span><strong data-limit-plates="advanced">Unlimited</strong> plate numbers &amp; photos</span></li>
             <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Custom branded frame templates</span></li>
-            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong>3&ndash;5 team seats</strong> sharing the same dealership frame/logo kit</span></li>
+            <li class="flex items-start gap-2"><span class="material-symbols-outlined text-[16px] text-primary shrink-0">check_circle</span><span>Up to <strong data-limit-seats="advanced">5 team seats</strong> sharing the same dealership frame/logo kit</span></li>
           </ul>
         </div>
         <button type="button" data-plan-btn="advanced" onclick="requestPlanChange('advanced', 'Advanced')" class="mt-6 w-full py-2.5 rounded-full bg-on-surface hover:bg-primary text-white text-xs font-bold transition-colors">Get Advanced</button>
@@ -1881,6 +1896,24 @@ tailwind.config = {
     advanced: { mSgd: '$79', aSgd: '$790', mUsd: '(~$59 USD)', aUsd: '(~$590 USD · 2 months free)' }
   };
 
+  function getLivePlanPricing(tier) {
+    const cat = (appState && appState.catalog) || {};
+    const c = cat[tier];
+    if (c) {
+      const m = Number(c.monthly_sgd || 0);
+      const a = Number(c.annual_sgd || 0);
+      const mUsd = Number(c.monthly_usd_approx ?? Math.round(m * 0.75));
+      const aUsd = Math.round(a * 0.75);
+      return {
+        mSgd: `$${m}`,
+        aSgd: `$${a}`,
+        mUsd: m === 0 ? 'No credit card required' : `(~$${mUsd} USD)`,
+        aUsd: a === 0 ? 'No credit card required' : `(~$${aUsd} USD · 2 months free)`
+      };
+    }
+    return PLAN_PRICING[tier];
+  }
+
   function setBillingCycle(cycle) {
     billingCycle = cycle === 'annual' ? 'annual' : 'monthly';
     const btnM = document.getElementById('billing-btn-monthly');
@@ -1895,7 +1928,7 @@ tailwind.config = {
       }
     }
     Object.keys(PLAN_PRICING).forEach(tier => {
-      const p = PLAN_PRICING[tier];
+      const p = getLivePlanPricing(tier);
       const sgdEl = document.querySelector(`[data-price-sgd="${tier}"]`);
       const unitEl = document.querySelector(`[data-price-unit="${tier}"]`);
       const usdEl = document.querySelector(`[data-price-usd="${tier}"]`);
@@ -1907,6 +1940,29 @@ tailwind.config = {
 
   function renderPricingView() {
     const plan = (appState && appState.plan) || { tier: 'free', label: 'Free', plates_per_month: 1, plates_used_month: 0, is_admin: false };
+    const cat = (appState && appState.catalog) || {};
+    const banner = (appState && appState.promo_banner) || {};
+    const bannerEl = document.getElementById('pricing-promo-banner');
+    if (bannerEl) {
+      bannerEl.classList.toggle('hidden', !banner.enabled);
+      if (banner.enabled) {
+        document.getElementById('pricing-promo-title').textContent = banner.title || 'Year-End Drive';
+        document.getElementById('pricing-promo-sub').textContent = banner.subtitle || '';
+        const endsEl = document.getElementById('pricing-promo-ends');
+        if (endsEl) {
+          endsEl.textContent = banner.ends_at || '';
+          endsEl.classList.toggle('hidden', !banner.ends_at);
+        }
+        const codesEl = document.getElementById('pricing-promo-codes');
+        if (codesEl) {
+          const promos = banner.active_promos || [];
+          codesEl.innerHTML = promos.map(pr =>
+            `<span class="px-2.5 py-1 rounded-full bg-white/15 border border-white/25 text-[11px] font-bold">${pr.promo_code} · ${pr.discount_offer}</span>`
+          ).join('');
+        }
+      }
+    }
+
     const summaryEl = document.getElementById('pricing-current-summary');
     if (summaryEl) {
       if (plan.is_admin) {
@@ -1916,7 +1972,35 @@ tailwind.config = {
         summaryEl.textContent = `Current Plan: ${plan.label || 'Free'} • ${limitTxt} plates used this month`;
       }
     }
+    setBillingCycle(billingCycle);
     ['free', 'standard', 'pro', 'advanced'].forEach(tier => {
+      const cfg = cat[tier] || {};
+      const card = document.querySelector(`[data-plan-card="${tier}"]`);
+      if (card && cfg.show_on_pricing === false) {
+        card.classList.add('hidden');
+      } else if (card) {
+        card.classList.remove('hidden');
+      }
+      if (tier === 'pro' && card) {
+        const isHero = cfg.highlight_hero !== false;
+        card.classList.toggle('border-2', isHero);
+        card.classList.toggle('border-primary', isHero);
+        card.classList.toggle('shadow-apple-float', isHero);
+        const heroPill = document.querySelector('[data-hero-pill="pro"]');
+        if (heroPill) heroPill.classList.toggle('hidden', !isHero);
+      }
+      const lp = document.querySelector(`[data-limit-plates="${tier}"]`);
+      if (lp && cfg.plates_per_month !== undefined) {
+        lp.textContent = Number(cfg.plates_per_month) === 0 ? 'Unlimited' : String(cfg.plates_per_month);
+      }
+      const lph = document.querySelector(`[data-limit-photos="${tier}"]`);
+      if (lph && cfg.photos_per_plate !== undefined) {
+        lph.textContent = Number(cfg.photos_per_plate) === 0 ? 'Unlimited' : String(cfg.photos_per_plate);
+      }
+      const ls = document.querySelector(`[data-limit-seats="${tier}"]`);
+      if (ls && cfg.team_seats !== undefined) {
+        ls.textContent = `${cfg.team_seats} team seats`;
+      }
       const badge = document.querySelector(`[data-plan-badge="${tier}"]`);
       const btn = document.querySelector(`[data-plan-btn="${tier}"]`);
       const isCurrent = !plan.is_admin && plan.tier === tier;

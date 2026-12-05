@@ -157,6 +157,27 @@ class AccountDatabase:
                     due_at TEXT NOT NULL,
                     paid_at TEXT NOT NULL DEFAULT ''
                 );
+                CREATE TABLE IF NOT EXISTS pricing_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    plans_json TEXT NOT NULL DEFAULT '{}',
+                    banner_enabled INTEGER NOT NULL DEFAULT 0,
+                    banner_title TEXT NOT NULL DEFAULT 'Year-End Drive',
+                    banner_subtitle TEXT NOT NULL DEFAULT 'Switch to Annual to get 2 months free across Standard, Pro & Advanced.',
+                    banner_ends_at TEXT NOT NULL DEFAULT 'Dec 31, 2026',
+                    updated_at TEXT NOT NULL DEFAULT ''
+                );
+                CREATE TABLE IF NOT EXISTS promo_campaigns (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    promo_code TEXT NOT NULL UNIQUE,
+                    discount_offer TEXT NOT NULL,
+                    eligible_tiers TEXT NOT NULL DEFAULT 'Pro (Hero Tier)',
+                    redemptions INTEGER NOT NULL DEFAULT 0,
+                    max_redemptions INTEGER NOT NULL DEFAULT 100,
+                    schedule_window TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    created_at TEXT NOT NULL
+                );
                 """
             )
             cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(users)").fetchall()}
@@ -1162,6 +1183,176 @@ class AccountDatabase:
             user_id=None,
             ip_address=ip_address,
             detail=f"Admin deleted account #{user_id} ({user['email']})",
+        )
+        return True
+
+    def get_pricing_settings(self) -> dict[str, Any]:
+        """Return persisted tier pricing overrides and public promo banner settings."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM pricing_settings WHERE id = 1").fetchone()
+        if not row:
+            return {
+                "plans_overrides": {},
+                "banner_enabled": False,
+                "banner_title": "Year-End Drive",
+                "banner_subtitle": "Switch to Annual to get 2 months free across Standard, Pro & Advanced.",
+                "banner_ends_at": "Dec 31, 2026",
+                "updated_at": "",
+            }
+        try:
+            overrides = json.loads(str(row["plans_json"] or "{}"))
+            if not isinstance(overrides, dict):
+                overrides = {}
+        except Exception:  # noqa: BLE001
+            overrides = {}
+        return {
+            "plans_overrides": overrides,
+            "banner_enabled": bool(int(row["banner_enabled"] or 0)),
+            "banner_title": str(row["banner_title"] or "Year-End Drive"),
+            "banner_subtitle": str(row["banner_subtitle"] or ""),
+            "banner_ends_at": str(row["banner_ends_at"] or ""),
+            "updated_at": str(row["updated_at"] or ""),
+        }
+
+    def save_pricing_settings(
+        self,
+        plans_overrides: dict[str, Any],
+        banner_enabled: bool,
+        banner_title: str,
+        banner_subtitle: str,
+        banner_ends_at: str,
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Persist tier pricing overrides and public promo banner configuration."""
+        now = _utc_iso()
+        plans_json = json.dumps(plans_overrides or {})
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO pricing_settings (id, plans_json, banner_enabled, banner_title, banner_subtitle, banner_ends_at, updated_at)
+                VALUES (1, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    plans_json = excluded.plans_json,
+                    banner_enabled = excluded.banner_enabled,
+                    banner_title = excluded.banner_title,
+                    banner_subtitle = excluded.banner_subtitle,
+                    banner_ends_at = excluded.banner_ends_at,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    plans_json,
+                    1 if banner_enabled else 0,
+                    banner_title.strip() or "Year-End Drive",
+                    banner_subtitle.strip(),
+                    banner_ends_at.strip(),
+                    now,
+                ),
+            )
+        self.log_event(
+            "admin_pricing_published",
+            email=actor_email,
+            ip_address=ip_address,
+            detail=f"Published tier pricing & banner (live={banner_enabled})",
+        )
+        return self.get_pricing_settings()
+
+    def list_promo_campaigns(self) -> list[dict[str, Any]]:
+        """Return all promotional campaigns and promo codes newest first."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM promo_campaigns ORDER BY id DESC").fetchall()
+        return [dict(r) for r in rows]
+
+    def create_promo_campaign(
+        self,
+        name: str,
+        promo_code: str,
+        discount_offer: str,
+        eligible_tiers: str = "Pro (Hero Tier)",
+        max_redemptions: int = 100,
+        schedule_window: str = "",
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Create a new promotional campaign / promo code."""
+        clean_name = name.strip()
+        clean_code = promo_code.strip().upper()
+        clean_offer = discount_offer.strip()
+        if not clean_name or not clean_code or not clean_offer:
+            raise ValueError("Campaign name, promo code, and discount offer are required.")
+        with self._connect() as conn:
+            existing = conn.execute(
+                "SELECT id FROM promo_campaigns WHERE promo_code = ?", (clean_code,)
+            ).fetchone()
+            if existing:
+                raise ValueError(f"Promo code '{clean_code}' already exists.")
+            cur = conn.execute(
+                """
+                INSERT INTO promo_campaigns (name, promo_code, discount_offer, eligible_tiers, max_redemptions, schedule_window, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
+                """,
+                (
+                    clean_name,
+                    clean_code,
+                    clean_offer,
+                    eligible_tiers.strip() or "Pro (Hero Tier)",
+                    max(1, int(max_redemptions or 100)),
+                    schedule_window.strip() or "Ongoing",
+                    _utc_iso(),
+                ),
+            )
+            cid = int(cur.lastrowid)
+            row = conn.execute("SELECT * FROM promo_campaigns WHERE id = ?", (cid,)).fetchone()
+        self.log_event(
+            "admin_promo_created",
+            email=actor_email,
+            ip_address=ip_address,
+            detail=f"Launched campaign '{clean_name}' ({clean_code}: {clean_offer})",
+        )
+        return dict(row) if row else {}
+
+    def update_promo_campaign_status(
+        self,
+        campaign_id: int,
+        status: str,
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> dict[str, Any]:
+        """Pause, activate, or expire a promo campaign."""
+        norm = status.strip().lower()
+        if norm not in {"active", "paused", "expired"}:
+            raise ValueError("Status must be 'active', 'paused', or 'expired'.")
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM promo_campaigns WHERE id = ?", (campaign_id,)).fetchone()
+            if not row:
+                raise ValueError("Campaign not found.")
+            conn.execute("UPDATE promo_campaigns SET status = ? WHERE id = ?", (norm, campaign_id))
+            updated = conn.execute("SELECT * FROM promo_campaigns WHERE id = ?", (campaign_id,)).fetchone()
+        self.log_event(
+            "admin_promo_updated",
+            email=actor_email,
+            ip_address=ip_address,
+            detail=f"Campaign {row['promo_code']} set to {norm}",
+        )
+        return dict(updated) if updated else {}
+
+    def delete_promo_campaign(
+        self,
+        campaign_id: int,
+        actor_email: str = "",
+        ip_address: str = "",
+    ) -> bool:
+        """Delete a promotional campaign."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT promo_code FROM promo_campaigns WHERE id = ?", (campaign_id,)).fetchone()
+            if not row:
+                return False
+            conn.execute("DELETE FROM promo_campaigns WHERE id = ?", (campaign_id,))
+        self.log_event(
+            "admin_promo_deleted",
+            email=actor_email,
+            ip_address=ip_address,
+            detail=f"Deleted campaign {row['promo_code']}",
         )
         return True
 

@@ -1052,6 +1052,39 @@ def test_admin_dashboard_overview_user_management_and_authorization(tmp_path: Pa
     assert paid_resp.json()["invoice"]["status"] == "paid"
     assert client.get("/api/admin/overview").json()["billing_summary"]["pending_invoices_count"] == 0
 
+    # Admin publishes Pricing & Promotions updates and verifies public /api/plan reflects them
+    pub_resp = client.put(
+        "/api/admin/pricing",
+        json={
+            "plans": {"pro": {"monthly_sgd": 35, "annual_sgd": 350, "plates_per_month": 60}},
+            "banner_enabled": True,
+            "banner_title": "Year-End Drive",
+            "banner_subtitle": "Save 20% on Pro",
+            "banner_ends_at": "Dec 31, 2026",
+        },
+    )
+    assert pub_resp.status_code == 200
+    promo_resp = client.post(
+        "/api/admin/promotions",
+        json={
+            "name": "Year-End Drive",
+            "promo_code": "DRIVE20",
+            "discount_offer": "20% OFF",
+            "eligible_tiers": "Pro (Hero Tier)",
+            "max_redemptions": 50,
+            "schedule_window": "Dec 1 - Dec 31",
+        },
+    )
+    assert promo_resp.status_code == 200
+    cid_promo = promo_resp.json()["campaign"]["id"]
+    plan_pub = client.get("/api/plan").json()
+    assert plan_pub["catalog"]["pro"]["monthly_sgd"] == 35
+    assert plan_pub["catalog"]["pro"]["plates_per_month"] == 60
+    assert plan_pub["promo_banner"]["enabled"] is True
+    assert plan_pub["promo_banner"]["active_promos"][0]["promo_code"] == "DRIVE20"
+    assert client.put(f"/api/admin/promotions/{cid_promo}/status", json={"status": "paused"}).status_code == 200
+    assert client.delete(f"/api/admin/promotions/{cid_promo}").status_code == 200
+
     # Sign back in as Admin #1, verify vehicle thumbnail + hide/show + bulk delete
     client.post("/api/profile/login", json={"email": "admin@forestwheel.com", "password": "admin-pass"})
     ov2 = client.get("/api/admin/overview").json()

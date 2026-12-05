@@ -361,7 +361,39 @@ def create_review_app(
             for k, v in cfg_plans.items():
                 if k in default_plans and isinstance(v, dict):
                     default_plans[k] = {**default_plans[k], **v}
+        for k, v in default_plans.items():
+            v.setdefault("show_on_pricing", True)
+            v.setdefault("highlight_hero", k == "pro")
+        db_pricing = auth_db.get_pricing_settings()
+        db_overrides = db_pricing.get("plans_overrides", {})
+        if isinstance(db_overrides, dict):
+            for k, v in db_overrides.items():
+                if k in default_plans and isinstance(v, dict):
+                    default_plans[k] = {**default_plans[k], **v}
+                    if "monthly_sgd" in v and "monthly_usd_approx" not in v:
+                        default_plans[k]["monthly_usd_approx"] = round(float(v["monthly_sgd"]) * 0.75)
         return default_plans
+
+    def _get_promo_banner_payload() -> dict[str, Any]:
+        """Return public promotional banner configuration and active promo codes."""
+        ps = auth_db.get_pricing_settings()
+        active_promos = [
+            {
+                "promo_code": c["promo_code"],
+                "discount_offer": c["discount_offer"],
+                "eligible_tiers": c["eligible_tiers"],
+                "schedule_window": c["schedule_window"],
+            }
+            for c in auth_db.list_promo_campaigns()
+            if str(c.get("status")) == "active"
+        ]
+        return {
+            "enabled": bool(ps.get("banner_enabled", False)),
+            "title": str(ps.get("banner_title", "Year-End Drive")),
+            "subtitle": str(ps.get("banner_subtitle", "")),
+            "ends_at": str(ps.get("banner_ends_at", "")),
+            "active_promos": active_promos,
+        }
 
     def _get_user_plan_info() -> dict[str, Any]:
         """Return the active user's plan tier, limits, and monthly plate usage."""
@@ -1244,6 +1276,8 @@ def create_review_app(
                 "frame_config": _get_frame_config(),
                 "profile": _get_user_profile(tok),
                 "plan": _get_user_plan_info(),
+                "catalog": _get_plans_catalog(),
+                "promo_banner": _get_promo_banner_payload(),
             }
         )
 
@@ -1255,6 +1289,7 @@ def create_review_app(
                 "ok": True,
                 "plan": _get_user_plan_info(),
                 "catalog": _get_plans_catalog(),
+                "promo_banner": _get_promo_banner_payload(),
             }
         )
 
@@ -3521,6 +3556,8 @@ def create_review_app(
                 "vehicles": vehicles_list,
                 "invoices": invoices_list,
                 "plans_catalog": plans_cat,
+                "pricing_settings": auth_db.get_pricing_settings(),
+                "promo_campaigns": auth_db.list_promo_campaigns(),
                 "billing_summary": {
                     "paid_accounts": paid_accounts,
                     "free_accounts": free_accounts,
@@ -3834,6 +3871,107 @@ def create_review_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return JSONResponse(content={"ok": True, "invoice": inv})
+
+    @app.put("/api/admin/pricing")
+    def api_admin_save_pricing(
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: publish tier pricing/quota overrides and public promo banner settings."""
+        admin_user = _require_admin_user(request)
+        plans_in = payload.get("plans", {})
+        cleaned_plans: dict[str, dict[str, Any]] = {}
+        if isinstance(plans_in, dict):
+            for tier_key in ("free", "standard", "pro", "advanced"):
+                raw_t = plans_in.get(tier_key)
+                if not isinstance(raw_t, dict):
+                    continue
+                t_clean: dict[str, Any] = {}
+                for num_k in ("monthly_sgd", "annual_sgd", "plates_per_month", "photos_per_plate", "team_seats"):
+                    if num_k in raw_t:
+                        t_clean[num_k] = max(0, int(float(raw_t[num_k])))
+                for bool_k in ("watermark_optional", "show_on_pricing", "highlight_hero"):
+                    if bool_k in raw_t:
+                        t_clean[bool_k] = bool(raw_t[bool_k])
+                cleaned_plans[tier_key] = t_clean
+
+        saved = auth_db.save_pricing_settings(
+            plans_overrides=cleaned_plans,
+            banner_enabled=bool(payload.get("banner_enabled", False)),
+            banner_title=str(payload.get("banner_title") or "Year-End Drive"),
+            banner_subtitle=str(payload.get("banner_subtitle") or ""),
+            banner_ends_at=str(payload.get("banner_ends_at") or ""),
+            actor_email=str(admin_user["email"]),
+            ip_address=_client_ip(request),
+        )
+        return JSONResponse(
+            content={
+                "ok": True,
+                "pricing_settings": saved,
+                "plans_catalog": _get_plans_catalog(),
+            }
+        )
+
+    @app.post("/api/admin/promotions")
+    def api_admin_create_promo(
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: launch a new promotional campaign / promo code."""
+        admin_user = _require_admin_user(request)
+        try:
+            camp = auth_db.create_promo_campaign(
+                name=str(payload.get("name") or ""),
+                promo_code=str(payload.get("promo_code") or ""),
+                discount_offer=str(payload.get("discount_offer") or ""),
+                eligible_tiers=str(payload.get("eligible_tiers") or "Pro (Hero Tier)"),
+                max_redemptions=int(payload.get("max_redemptions") or 100),
+                schedule_window=str(payload.get("schedule_window") or ""),
+                actor_email=str(admin_user["email"]),
+                ip_address=_client_ip(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(content={"ok": True, "campaign": camp})
+
+    @app.put("/api/admin/promotions/{cid}/status")
+    def api_admin_update_promo_status(
+        cid: int,
+        request: Request,
+        payload: dict[str, Any] = Body(...),
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: pause, resume, or expire a promotional campaign."""
+        admin_user = _require_admin_user(request)
+        try:
+            camp = auth_db.update_promo_campaign_status(
+                campaign_id=cid,
+                status=str(payload.get("status") or ""),
+                actor_email=str(admin_user["email"]),
+                ip_address=_client_ip(request),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return JSONResponse(content={"ok": True, "campaign": camp})
+
+    @app.delete("/api/admin/promotions/{cid}")
+    def api_admin_delete_promo(
+        cid: int,
+        request: Request,
+        _user: str = Depends(verify_auth),
+    ) -> JSONResponse:
+        """Admin action: delete a promotional campaign."""
+        admin_user = _require_admin_user(request)
+        ok = auth_db.delete_promo_campaign(
+            campaign_id=cid,
+            actor_email=str(admin_user["email"]),
+            ip_address=_client_ip(request),
+        )
+        if not ok:
+            raise HTTPException(status_code=404, detail="Campaign not found.")
+        return JSONResponse(content={"ok": True, "deleted": cid})
 
     @app.get("/api/admin/media/{uid}/{car_id}/{filename}")
     def api_admin_vehicle_media(

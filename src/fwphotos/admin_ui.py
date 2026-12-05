@@ -125,6 +125,11 @@ tailwind.config = {
         <span class="material-symbols-outlined text-[19px]">group</span>
         <span>User Management</span>
       </button>
+      <button type="button" onclick="switchAdminTab('pricing')" id="adm-nav-pricing"
+              class="adm-nav-btn w-full px-3.5 py-2.5 rounded-xl text-xs font-medium text-sidebar-text hover:text-white hover:bg-white/5 flex items-center gap-2.5 transition-all whitespace-nowrap">
+        <span class="material-symbols-outlined text-[19px]">sell</span>
+        <span>Pricing &amp; Promotions</span>
+      </button>
       <button type="button" onclick="switchAdminTab('vehicles')" id="adm-nav-vehicles"
               class="adm-nav-btn w-full px-3.5 py-2.5 rounded-xl text-xs font-medium text-sidebar-text hover:text-white hover:bg-white/5 flex items-center gap-2.5 transition-all whitespace-nowrap">
         <span class="material-symbols-outlined text-[19px]">directions_car</span>
@@ -583,6 +588,160 @@ tailwind.config = {
         </div>
       </div>
     </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 6: PRICING & PROMOTIONS                                         -->
+    <!-- =================================================================== -->
+    <section id="adm-sec-pricing" class="hidden space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold mb-1">
+            <span class="material-symbols-outlined text-[14px]">sync</span>
+            <span>Synced with Public Pricing Page</span>
+          </div>
+          <h2 class="text-lg font-bold text-[#0b1c30]">Pricing, Campaigns &amp; Promotions</h2>
+          <p class="text-xs text-slate-500">Adjust tier rates and plate quotas, launch seasonal dealership campaigns, and manage promo codes.</p>
+        </div>
+        <div class="flex items-center gap-2.5">
+          <span id="adm-pricing-feedback" class="text-xs font-semibold hidden"></span>
+          <button type="button" onclick="openPromoModal()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-border-grid text-xs font-semibold flex items-center gap-1.5 shadow-2xs">
+            <span class="material-symbols-outlined text-[16px]">local_offer</span>
+            <span>New Campaign / Promo</span>
+          </button>
+          <button type="button" onclick="publishAdminPricing()" class="px-4 py-2 rounded-xl bg-primary hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-2xs">
+            <span class="material-symbols-outlined text-[16px]">publish</span>
+            <span>Publish Changes</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Tier Pricing & Quota Configuration -->
+      <div class="bg-white rounded-2xl border border-border-grid p-5 space-y-4">
+        <div>
+          <h3 class="text-sm font-bold text-[#0b1c30]">Tier Pricing &amp; Quota Configuration</h3>
+          <p class="text-[11px] text-slate-500">Edit monthly/annual SGD rates and monthly plate quotas. Annual prices automatically reflect 2 Months Free when set to 10x monthly.</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 text-xs">
+          <!-- Free -->
+          <div class="p-4 rounded-2xl border border-border-grid bg-slate-50/60 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sm text-[#0b1c30]">Free</span>
+              <span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">Entry</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Monthly ($)</label><input id="pr-free-m" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Annual ($)</label><input id="pr-free-a" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Plates / Mo</label><input id="pr-free-pm" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Photos / Plate</label><input id="pr-free-pp" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+            </div>
+            <label class="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+              <input id="pr-free-wm" type="checkbox" class="rounded border-border-grid"/>
+              <span>Optional corner watermark</span>
+            </label>
+          </div>
+
+          <!-- Standard -->
+          <div class="p-4 rounded-2xl border border-sky-200 bg-sky-50/40 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sm text-[#0b1c30]">Standard</span>
+              <span class="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">Solo</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Monthly ($)</label><input id="pr-standard-m" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Annual ($)</label><input id="pr-standard-a" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Plates / Mo</label><input id="pr-standard-pm" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Photos / Plate</label><input id="pr-standard-pp" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+            </div>
+            <label class="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+              <input id="pr-standard-show" type="checkbox" class="rounded border-border-grid"/>
+              <span>Show on pricing page</span>
+            </label>
+          </div>
+
+          <!-- Pro -->
+          <div class="p-4 rounded-2xl border-2 border-primary/50 bg-blue-50/30 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sm text-[#0b1c30]">Pro</span>
+              <span class="px-2 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold">Hero Tier</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Monthly ($)</label><input id="pr-pro-m" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Annual ($)</label><input id="pr-pro-a" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Plates / Mo</label><input id="pr-pro-pm" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Photos / Plate</label><input id="pr-pro-pp" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+            </div>
+            <label class="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+              <input id="pr-pro-hero" type="checkbox" class="rounded border-border-grid"/>
+              <span>Highlight as Hero Tier</span>
+            </label>
+          </div>
+
+          <!-- Advanced -->
+          <div class="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sm text-[#0b1c30]">Advanced</span>
+              <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Teams</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Monthly ($)</label><input id="pr-adv-m" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Annual ($)</label><input id="pr-adv-a" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Max Seats</label><input id="pr-adv-seats" type="number" min="1" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+              <div><label class="block text-[10px] text-slate-500 mb-0.5">Plates (0=Unlim)</label><input id="pr-adv-pm" type="number" min="0" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-border-grid font-semibold"/></div>
+            </div>
+            <label class="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+              <input id="pr-adv-show" type="checkbox" class="rounded border-border-grid"/>
+              <span>Show on pricing page</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Public Pricing Banner Preview -->
+      <div class="bg-white rounded-2xl border border-border-grid p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-bold text-[#0b1c30]">Public Pricing Banner Preview</h3>
+            <p class="text-[11px] text-slate-500">Displayed at the top of the public monetization page when a campaign is active.</p>
+          </div>
+          <label class="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+            <input id="pr-banner-enabled" type="checkbox" class="rounded border-border-grid"/>
+            <span>Show Banner Live</span>
+          </label>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div><label class="block text-[11px] text-slate-500 mb-1">Banner Title</label><input id="pr-banner-title" type="text" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid font-semibold"/></div>
+          <div><label class="block text-[11px] text-slate-500 mb-1">Promo Subtitle</label><input id="pr-banner-sub" type="text" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid"/></div>
+          <div><label class="block text-[11px] text-slate-500 mb-1">Ends / Schedule Label</label><input id="pr-banner-ends" type="text" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid"/></div>
+        </div>
+      </div>
+
+      <!-- Campaigns & Promo Codes -->
+      <div class="bg-white rounded-2xl border border-border-grid overflow-hidden">
+        <div class="px-5 py-4 border-b border-border-grid flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-bold text-[#0b1c30]">Campaigns &amp; Promo Codes</h3>
+            <p class="text-[11px] text-slate-500">Track redemptions, pause active offers, or launch targeted discounts for consignment agents and dealerships.</p>
+          </div>
+          <span id="adm-promo-count-badge" class="px-3 py-1 rounded-full bg-amber-50 text-amber-800 text-[11px] font-bold">0 Active Offers</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[11px]">
+              <tr>
+                <th class="px-4 py-3">Campaign / Code</th>
+                <th class="px-4 py-3">Discount Offer</th>
+                <th class="px-4 py-3">Eligible Tiers</th>
+                <th class="px-4 py-3">Redemptions</th>
+                <th class="px-4 py-3">Schedule</th>
+                <th class="px-4 py-3">Status</th>
+                <th class="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody id="adm-promos-tbody" class="divide-y divide-border-grid"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
   </main>
 </div>
 
@@ -717,6 +876,45 @@ tailwind.config = {
   </div>
 </div>
 
+<!-- Modal: Create Campaign or Promo Code -->
+<div id="adm-promo-modal" class="fixed inset-0 z-50 hidden bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl border border-border-grid">
+    <div class="flex items-center justify-between">
+      <div>
+        <h3 class="text-base font-bold text-[#0b1c30]">Create Campaign or Promo Code</h3>
+        <p class="text-xs text-slate-500 mt-0.5">Configure discount rules, target tiers, and redemption limits.</p>
+      </div>
+      <button type="button" onclick="closeModal('adm-promo-modal')" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center">
+        <span class="material-symbols-outlined text-[18px]">close</span>
+      </button>
+    </div>
+    <div class="space-y-3 text-xs">
+      <div><label class="block font-semibold text-slate-600 mb-1">Campaign Name</label><input id="promo-m-name" type="text" placeholder="e.g. Year-End Drive" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid"/></div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="block font-semibold text-slate-600 mb-1">Promo Code</label><input id="promo-m-code" type="text" placeholder="DRIVE20" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid uppercase font-mono"/></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Discount Offer</label><input id="promo-m-offer" type="text" placeholder="20% OFF" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid"/></div>
+      </div>
+      <div>
+        <label class="block font-semibold text-slate-600 mb-1">Eligible Tiers</label>
+        <select id="promo-m-tiers" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid font-semibold">
+          <option value="Pro (Hero Tier)">Pro (Hero Tier)</option>
+          <option value="Standard & Pro">Standard &amp; Pro</option>
+          <option value="All Paid Tiers">All Paid Tiers</option>
+          <option value="Advanced">Advanced</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5">
+        <div><label class="block font-semibold text-slate-600 mb-1">Max Redemptions</label><input id="promo-m-max" type="number" value="100" min="1" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid"/></div>
+        <div><label class="block font-semibold text-slate-600 mb-1">Active Window</label><input id="promo-m-sched" type="text" placeholder="Dec 1 – Dec 31" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-border-grid"/></div>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" onclick="closeModal('adm-promo-modal')" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Cancel</button>
+      <button type="button" onclick="submitPromoCampaign()" class="px-4 py-2 rounded-xl bg-primary hover:bg-blue-700 text-white text-xs font-semibold">Launch Campaign</button>
+    </div>
+  </div>
+</div>
+
 <script>
   let adminData = null;
   let activeAdminTab = 'overview';
@@ -733,7 +931,8 @@ tailwind.config = {
     activeAdminTab = tab;
     const titles = {
       overview: ['System Overview', 'Real-time vehicle inventory, active users, image counts, and storage telemetry.'],
-      users: ['User Management & Listings', 'Manage registered dealership accounts, active sessions, and per-user usage.'],
+      users: ['User & Billing Management', 'Manage Free and Paid accounts, assign pricing tiers, track monthly plate quotas, and generate dealership invoices.'],
+      pricing: ['Pricing & Promotions', 'Adjust tier rates and plate quotas, launch seasonal dealership campaigns, and manage promo codes.'],
       vehicles: ['Vehicles Inventory (By Plate)', 'Inspect and manage all vehicle groups across every user account.'],
       storage: ['Storage & Image Telemetry', 'Monitor disk space across originals, framed outputs, review queue, and cache.'],
       settings: ['Settings & Google OAuth', 'Manage site-wide Google OAuth 2.0 credentials and pipeline configuration.']
@@ -742,7 +941,7 @@ tailwind.config = {
     document.getElementById('adm-page-title').textContent = t;
     document.getElementById('adm-page-subtitle').textContent = sub;
 
-    ['overview', 'users', 'vehicles', 'storage', 'settings'].forEach(k => {
+    ['overview', 'users', 'pricing', 'vehicles', 'storage', 'settings'].forEach(k => {
       document.getElementById('adm-sec-' + k).classList.toggle('hidden', k !== tab);
       const btn = document.getElementById('adm-nav-' + k);
       btn.className = (k === tab)
@@ -817,6 +1016,7 @@ tailwind.config = {
     `).join('') || '<p class="p-4 text-slate-500">No events recorded yet.</p>';
 
     renderAdminUsers();
+    renderAdminPricing();
     renderAdminVehicles();
     renderAdminStorage();
     renderAdminSettings();
@@ -1456,6 +1656,152 @@ tailwind.config = {
       alert(data.detail || 'Could not update invoice status.');
       return;
     }
+    await loadAdminDashboard();
+  }
+
+  function renderAdminPricing() {
+    const cat = (adminData && adminData.plans_catalog) || {};
+    const ps = (adminData && adminData.pricing_settings) || {};
+    const f = cat.free || {};
+    const s = cat.standard || {};
+    const p = cat.pro || {};
+    const a = cat.advanced || {};
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+    setVal('pr-free-m', f.monthly_sgd ?? 0);
+    setVal('pr-free-a', f.annual_sgd ?? 0);
+    setVal('pr-free-pm', f.plates_per_month ?? 1);
+    setVal('pr-free-pp', f.photos_per_plate ?? 3);
+    setChk('pr-free-wm', f.watermark_optional ?? true);
+
+    setVal('pr-standard-m', s.monthly_sgd ?? 12);
+    setVal('pr-standard-a', s.annual_sgd ?? 120);
+    setVal('pr-standard-pm', s.plates_per_month ?? 10);
+    setVal('pr-standard-pp', s.photos_per_plate ?? 9);
+    setChk('pr-standard-show', s.show_on_pricing ?? true);
+
+    setVal('pr-pro-m', p.monthly_sgd ?? 29);
+    setVal('pr-pro-a', p.annual_sgd ?? 290);
+    setVal('pr-pro-pm', p.plates_per_month ?? 50);
+    setVal('pr-pro-pp', p.photos_per_plate ?? 15);
+    setChk('pr-pro-hero', p.highlight_hero ?? true);
+
+    setVal('pr-adv-m', a.monthly_sgd ?? 79);
+    setVal('pr-adv-a', a.annual_sgd ?? 790);
+    setVal('pr-adv-seats', a.team_seats ?? 5);
+    setVal('pr-adv-pm', a.plates_per_month ?? 0);
+    setChk('pr-adv-show', a.show_on_pricing ?? true);
+
+    setChk('pr-banner-enabled', ps.banner_enabled ?? false);
+    setVal('pr-banner-title', ps.banner_title || 'Year-End Drive');
+    setVal('pr-banner-sub', ps.banner_subtitle || 'Switch to Annual to get 2 months free across Standard, Pro & Advanced.');
+    setVal('pr-banner-ends', ps.banner_ends_at || 'Dec 31, 2026');
+
+    const promos = (adminData && adminData.promo_campaigns) || [];
+    const activeCount = promos.filter(x => x.status === 'active').length;
+    const badge = document.getElementById('adm-promo-count-badge');
+    if (badge) badge.textContent = `${activeCount} Active Offer${activeCount === 1 ? '' : 's'}`;
+    const tbody = document.getElementById('adm-promos-tbody');
+    if (tbody) {
+      tbody.innerHTML = promos.map(c => {
+        const st = c.status || 'active';
+        const stCls = st === 'active' ? 'bg-emerald-100 text-emerald-700' : (st === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500');
+        return `
+        <tr>
+          <td class="px-4 py-3"><div class="font-bold text-[#0b1c30]">${c.name}</div><div class="font-mono text-[11px] text-primary font-semibold">${c.promo_code}</div></td>
+          <td class="px-4 py-3 font-semibold">${c.discount_offer}</td>
+          <td class="px-4 py-3 text-slate-600">${c.eligible_tiers}</td>
+          <td class="px-4 py-3">${c.redemptions || 0} / ${c.max_redemptions || 100}</td>
+          <td class="px-4 py-3 text-slate-500">${c.schedule_window || 'Ongoing'}</td>
+          <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${stCls}">${st}</span></td>
+          <td class="px-4 py-3 text-right space-x-2 whitespace-nowrap">
+            ${st === 'active'
+              ? `<button type="button" onclick="setPromoStatus(${c.id}, 'paused')" class="text-amber-700 font-semibold hover:underline">Pause</button>`
+              : `<button type="button" onclick="setPromoStatus(${c.id}, 'active')" class="text-emerald-700 font-semibold hover:underline">Activate</button>`}
+            <button type="button" onclick="deletePromo(${c.id})" class="text-rose-600 font-semibold hover:underline">Delete</button>
+          </td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">No campaigns yet. Click "New Campaign / Promo" to launch one.</td></tr>';
+    }
+  }
+
+  async function publishAdminPricing() {
+    const gNum = id => Number(document.getElementById(id)?.value || 0);
+    const gChk = id => Boolean(document.getElementById(id)?.checked);
+    const gStr = id => String(document.getElementById(id)?.value || '').trim();
+    const payload = {
+      plans: {
+        free: { monthly_sgd: gNum('pr-free-m'), annual_sgd: gNum('pr-free-a'), plates_per_month: gNum('pr-free-pm'), photos_per_plate: gNum('pr-free-pp'), watermark_optional: gChk('pr-free-wm') },
+        standard: { monthly_sgd: gNum('pr-standard-m'), annual_sgd: gNum('pr-standard-a'), plates_per_month: gNum('pr-standard-pm'), photos_per_plate: gNum('pr-standard-pp'), show_on_pricing: gChk('pr-standard-show') },
+        pro: { monthly_sgd: gNum('pr-pro-m'), annual_sgd: gNum('pr-pro-a'), plates_per_month: gNum('pr-pro-pm'), photos_per_plate: gNum('pr-pro-pp'), highlight_hero: gChk('pr-pro-hero') },
+        advanced: { monthly_sgd: gNum('pr-adv-m'), annual_sgd: gNum('pr-adv-a'), team_seats: gNum('pr-adv-seats'), plates_per_month: gNum('pr-adv-pm'), show_on_pricing: gChk('pr-adv-show') }
+      },
+      banner_enabled: gChk('pr-banner-enabled'),
+      banner_title: gStr('pr-banner-title'),
+      banner_subtitle: gStr('pr-banner-sub'),
+      banner_ends_at: gStr('pr-banner-ends')
+    };
+    const res = await fetch('/api/admin/pricing', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload)
+    });
+    const fb = document.getElementById('adm-pricing-feedback');
+    if (res.ok) {
+      if (fb) {
+        fb.textContent = 'Published & synced with Public Pricing Page!';
+        fb.className = 'text-xs font-semibold text-emerald-700';
+        fb.classList.remove('hidden');
+      }
+      await loadAdminDashboard();
+    } else {
+      const data = await res.json().catch(() => ({}));
+      alert(data.detail || 'Failed to publish pricing.');
+    }
+  }
+
+  function openPromoModal() {
+    document.getElementById('adm-promo-modal')?.classList.remove('hidden');
+  }
+
+  async function submitPromoCampaign() {
+    const payload = {
+      name: document.getElementById('promo-m-name').value.trim(),
+      promo_code: document.getElementById('promo-m-code').value.trim(),
+      discount_offer: document.getElementById('promo-m-offer').value.trim(),
+      eligible_tiers: document.getElementById('promo-m-tiers').value,
+      max_redemptions: Number(document.getElementById('promo-m-max').value || 100),
+      schedule_window: document.getElementById('promo-m-sched').value.trim()
+    };
+    const res = await fetch('/api/admin/promotions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.detail || 'Could not create campaign.');
+      return;
+    }
+    closeModal('adm-promo-modal');
+    await loadAdminDashboard();
+  }
+
+  async function setPromoStatus(cid, status) {
+    await fetch(`/api/admin/promotions/${cid}/status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ status })
+    });
+    await loadAdminDashboard();
+  }
+
+  async function deletePromo(cid) {
+    if (!confirm('Delete this promo campaign?')) return;
+    await fetch(`/api/admin/promotions/${cid}`, { method: 'DELETE', credentials: 'same-origin' });
     await loadAdminDashboard();
   }
 
